@@ -125,7 +125,7 @@
     <div class="no-print print-button-wrap">
         <button id="fnf-print-btn" class="print-button">Print</button>
     </div>
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         document.getElementById('fnf-print-btn').addEventListener('click', function () {
             window.print();
         });

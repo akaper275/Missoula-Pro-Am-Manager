@@ -145,7 +145,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     // Expand/collapse per-event detail rows
     document.querySelectorAll('.expand-btn').forEach(function (btn) {

@@ -9,11 +9,11 @@ data underlying the print; if the fingerprint changes between the last print
 and the next Hub page load, the row is flagged STALE.
 """
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 
-class PrintTracker(db.Model):
+class PrintTracker(BaseModel):
     """Records the last time a print route ran + the data fingerprint then."""
 
     __tablename__ = "print_trackers"

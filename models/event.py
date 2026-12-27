@@ -6,10 +6,10 @@ import uuid
 
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 
 
-class Event(db.Model):
+class Event(BaseModel):
     """Represents a competition event (e.g., Men's Underhand Speed)."""
 
     __tablename__ = 'events'
@@ -172,7 +172,7 @@ class Event(db.Model):
         ).all()
 
 
-class EventResult(db.Model):
+class EventResult(BaseModel):
     """Represents a competitor's result in an event."""
 
     __tablename__ = 'event_results'

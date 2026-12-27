@@ -241,7 +241,7 @@ class TestNoIntegerBooleanDefaults:
                         context_start = max(0, idx - 3)
                         context_end = min(len(upgrade_lines), idx + 4)
                         context = " ".join(
-                            l for _, l in upgrade_lines[context_start:context_end]
+                            line_text for _, line_text in upgrade_lines[context_start:context_end]
                         )
                         if "BOOLEAN" in context.upper() or "Boolean" in context:
                             violations.append(

@@ -1,10 +1,10 @@
 """Durable idempotency receipts for heat score submissions."""
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 
-class ScoreSubmissionReceipt(db.Model):
+class ScoreSubmissionReceipt(BaseModel):
     """Binds one accepted request to historical tournament scoring state."""
 
     __tablename__ = 'score_submission_receipts'

@@ -228,7 +228,7 @@
     </footer>
 
     <!-- Bootstrap JS -->
-    <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
 
     <!-- Reusable Confirmation Modal (supports data-confirm-title and data-confirm-danger) -->
     <div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
@@ -277,7 +277,7 @@
         </div>
     </div>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         // Initialize toasts
         document.querySelectorAll('#toastContainer .toast').forEach(function (el) {
             new bootstrap.Toast(el, { delay: 5000 }).show();
@@ -484,7 +484,7 @@
         }());
     </script>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
     window.ProAmCurrentUser = {% if current_user.is_authenticated %}{{ {'issuer_user_id': current_user.id, 'issuer_role': current_user.role}|tojson }}{% else %}null{% endif %};
     // Queue contents stay on this device; only their original account can open them.
     var pageQueueOwner = window.ProAmCurrentUser ?
@@ -499,11 +499,11 @@
     window.addEventListener('storage', lockPreviousAccountPage);
     </script>
     <!-- Onboarding guide engine (must load synchronously before extra_js inline callers) -->
-    <script src="{{ url_for('static', filename='js/onboarding.js') }}"></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/onboarding.js') }}"></script>
     {% block extra_js %}{% endblock %}
 
     <!-- Mobile sidebar drawer JS + swipe-to-close + ARIA focus management (items 9, 23) -->
-    <script>
+    <script nonce="{{ csp_nonce() }}">
     (function () {
         var sidebar  = document.getElementById('appSidebar');
         var toggle   = document.getElementById('mobileNavToggle');
@@ -586,11 +586,11 @@
     </script>
 
     <!-- #24 Service worker + offline score queue -->
-    <script src="{{ url_for('static', filename='offline_queue.js') }}" defer></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='offline_queue.js') }}" defer></script>
     <!-- SECURITY FIX (CSO #7): global event delegation that replaces inline
          onclick/onsubmit handlers; required for nonce-based CSP without
          'unsafe-inline'. -->
-    <script src="{{ url_for('static', filename='js/csp_handlers.js') }}" defer></script>
+    <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/csp_handlers.js') }}" defer></script>
 </body>
 </html>
 

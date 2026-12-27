@@ -365,7 +365,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     var cards = Array.prototype.slice.call(document.querySelectorAll('[data-result-card]'));
     var sections = Array.prototype.slice.call(document.querySelectorAll('[data-result-section]'));

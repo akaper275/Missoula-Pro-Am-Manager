@@ -974,7 +974,8 @@ def test_move_competitor_happy_path(app, auth_client):
         ev = Event(tournament_id=t.id, name="Underhand", event_type="pro",
                    gender="M", scoring_type="time", stand_type="underhand",
                    max_stands=5)
-        _db.session.add(ev); _db.session.flush()
+        _db.session.add(ev)
+        _db.session.flush()
         h_a = _seed_heat(_db, ev, 1, competitors=[1, 2, 3, 4],
                         stand_assignments={"1": 1, "2": 2, "3": 3, "4": 4})
         h_b = _seed_heat(_db, ev, 2, competitors=[5, 6],
@@ -1010,7 +1011,8 @@ def test_move_competitor_rejects_completed_source_or_target(app, auth_client):
         ev = Event(tournament_id=t.id, name="Underhand", event_type="pro",
                    gender="M", scoring_type="time", stand_type="underhand",
                    max_stands=5)
-        _db.session.add(ev); _db.session.flush()
+        _db.session.add(ev)
+        _db.session.flush()
         source = _seed_heat(_db, ev, 1, competitors=[1], stand_assignments={"1": 1})
         target = _seed_heat(_db, ev, 2, competitors=[], stand_assignments={})
         target.status = "completed"
@@ -1040,7 +1042,8 @@ def test_move_competitor_rejects_dual_run_event(app, auth_client):
         ev = Event(tournament_id=t.id, name="Chokerman", event_type="pro",
                    gender="M", scoring_type="time", stand_type="chokerman",
                    max_stands=5, requires_dual_runs=True)
-        _db.session.add(ev); _db.session.flush()
+        _db.session.add(ev)
+        _db.session.flush()
         source = _seed_heat(_db, ev, 1, competitors=[1], stand_assignments={"1": 1})
         target = _seed_heat(_db, ev, 2, competitors=[], stand_assignments={})
         _db.session.commit()
@@ -1133,7 +1136,8 @@ def test_move_competitor_reports_stale_heat_conflict(app, auth_client):
         ev = Event(tournament_id=t.id, name="Underhand", event_type="pro",
                    gender="M", scoring_type="time", stand_type="underhand",
                    max_stands=5)
-        _db.session.add(ev); _db.session.flush()
+        _db.session.add(ev)
+        _db.session.flush()
         source = _seed_heat(_db, ev, 1, competitors=[1], stand_assignments={"1": 1})
         target = _seed_heat(_db, ev, 2, competitors=[], stand_assignments={})
         _db.session.commit()

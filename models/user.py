@@ -21,11 +21,11 @@ except ModuleNotFoundError:
             return str(getattr(self, 'id', ''))
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 
-class User(UserMixin, db.Model):
+class User(UserMixin, BaseModel):
     """Application user with role-based access control."""
 
     __tablename__ = 'users'

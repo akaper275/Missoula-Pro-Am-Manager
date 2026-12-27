@@ -262,7 +262,7 @@ def generate_heats(tournament_id, event_id):
     except HeatGenerationSafetyError as exc:
         db.session.rollback()
         flash(str(exc), 'error')
-    except Exception as e:
+    except Exception:
         db.session.rollback()
         from flask import current_app
         current_app.logger.exception(

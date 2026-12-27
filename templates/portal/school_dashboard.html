@@ -511,7 +511,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 var _captainSteps = [
     {
         icon: '<i class="bi bi-mortarboard-fill"></i>',

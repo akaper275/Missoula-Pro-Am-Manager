@@ -6,11 +6,11 @@ import uuid
 import sqlalchemy as sa
 
 from config import TournamentStatus  # noqa: F401 — re-exported for convenience
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 
-class Tournament(db.Model):
+class Tournament(BaseModel):
     """Represents an overall tournament (e.g., Missoula Pro Am 2026)."""
 
     __tablename__ = 'tournaments'

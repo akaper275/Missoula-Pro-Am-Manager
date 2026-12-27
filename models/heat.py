@@ -1,12 +1,18 @@
 """
 Heat and Flight models for scheduling competition runs.
 """
+from __future__ import annotations
+
 from datetime import timezone
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 
 from config import HEAT_LOCK_TTL_SECONDS  # noqa: F401 — single source in config.py
-from database import db
+from database import BaseModel, db
+
+if TYPE_CHECKING:
+    from models.event import Event
 
 # services/entity_key.py imports nothing but dataclasses, so a model importing
 # it does not create the models-import-services cycle that would normally make
@@ -33,7 +39,7 @@ class BadHeatAssignment(ValueError):
     """
 
 
-class HeatAssignment(db.Model):
+class HeatAssignment(BaseModel):
     """Represents a competitor's assignment to a specific heat.
 
     ``uid`` is the real reference: a foreign key onto the identity spine,
@@ -65,7 +71,7 @@ class HeatAssignment(db.Model):
         return f'<HeatAssignment heat={self.heat_id} competitor={self.competitor_id}>'
 
 
-class Heat(db.Model):
+class Heat(BaseModel):
     """Represents a heat within an event (group of competitors running together)."""
 
     __tablename__ = 'heats'
@@ -115,6 +121,10 @@ class Heat(db.Model):
     # Optional flight assignment (pro only)
     flight_id = db.Column(db.Integer, db.ForeignKey('flights.id'), nullable=True)
     flight_position = db.Column(db.Integer, nullable=True)  # 1-based order within a flight
+
+    if TYPE_CHECKING:
+        event: Event
+        flight: Flight | None
 
     #: This heat's roster, in running order (D12-C phase 2, commit C).
     #:
@@ -441,7 +451,7 @@ class Heat(db.Model):
             self.locked_at = None
 
 
-class Flight(db.Model):
+class Flight(BaseModel):
     """Represents a flight in pro competition (group of heats from different events)."""
 
     __tablename__ = 'flights'

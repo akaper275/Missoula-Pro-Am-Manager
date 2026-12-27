@@ -405,7 +405,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function() {
     var secs = 60;
     var el = document.getElementById('rc-num');

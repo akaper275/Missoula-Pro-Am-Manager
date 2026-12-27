@@ -114,7 +114,6 @@ def _apply_friday_springboard_ordering(events: list[Event]) -> list[Event]:
 
     springboard = _normalize_name('Springboard')
     intermediate = _normalize_name('Pro 1-Board')
-    college_one_board = _normalize_name('1-Board Springboard')
     jigger = _normalize_name('3-Board Jigger')
 
     normalized = {_normalize_name(event.name) for event in events}

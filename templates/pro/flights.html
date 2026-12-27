@@ -524,8 +524,8 @@
 
 {% block extra_js %}
 {% if flight_data %}
-<script src="{{ url_for('static', filename='vendor/sortable/Sortable.min.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='vendor/sortable/Sortable.min.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     var tournamentId = {{ tournament.id }};
     var csrfEl = document.querySelector('meta[name="csrf-token"]');

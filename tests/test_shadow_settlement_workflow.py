@@ -723,6 +723,192 @@ def test_postgres_workers_skip_a_locked_delivery_instead_of_double_sending():
         drop_test_db(db_handle)
 
 
+def test_expired_lease_is_reclaimed_and_unexpired_lease_is_skipped(issued_shadow_run):
+    _tournament, event, results, run, actor = issued_shadow_run
+    results[0].status = "completed"
+    results[0].result_value = 41.3
+    results[1].status = "dnf"
+    capture_shadow_outcome_revisions(event, actor_id=actor.id)
+    row = run.settlement_outbox[-1]
+    original_payload = row.payload_json
+
+    # Active unexpired lease from another worker must be skipped without HTTP.
+    row.lease_token = "live-worker-lease"
+    row.lease_expires_at = utc_now_naive() + timedelta(seconds=30)
+    row.attempt_count = 1
+    skip_client = FakeOutcomeClient([])
+    skipped = deliver_shadow_settlement_outbox(client=skip_client, limit=10, commit=False)
+    assert skipped.attempted == 0
+    assert skip_client.calls == []
+    assert row.lease_token == "live-worker-lease"
+
+    # Expired abandoned lease (simulated worker crash) must be reclaimed and recorded.
+    row.lease_token = "crashed-worker-lease"
+    row.lease_expires_at = utc_now_naive() - timedelta(seconds=10)
+    from tests.test_strathmark_shadow_adapter import _numeric_outcome_response
+
+    recovery_client = FakeOutcomeClient(
+        [
+            _numeric_outcome_response(
+                run,
+                actor,
+                json.loads(original_payload),
+                status="duplicate",
+            )
+        ]
+    )
+    recovered = deliver_shadow_settlement_outbox(
+        client=recovery_client,
+        limit=10,
+        commit=False,
+    )
+    assert recovered.attempted == 1
+    assert recovered.recorded == 1
+    assert recovered.retryable_failed == 0
+    assert row.delivery_status == "recorded"
+    assert row.attempt_count == 2
+    assert row.lease_token is None
+    assert row.lease_expires_at is None
+    assert recovery_client.calls[0][2] == json.loads(original_payload)
+
+
+def test_delivery_commits_claim_and_releases_transaction_before_http():
+    from sqlalchemy import text as sa_text
+
+    from models import User
+    from tests.db_test_utils import create_test_app, drop_test_db
+
+    app, db_handle = create_test_app()
+    observed = {}
+
+    class ProbeOutcomeClient:
+        def apply_outcome(self, run, actor, payload):
+            observed["in_transaction"] = db.session().in_transaction()
+            observed["identity_map_len"] = len(db.session().identity_map)
+            with db.engine.connect() as conn:
+                row_data = conn.execute(
+                    sa_text(
+                        "SELECT delivery_status, attempt_count, lease_token, lease_expires_at "
+                        "FROM shadow_settlement_outbox WHERE id = :id"
+                    ),
+                    {"id": observed["outbox_id"]},
+                ).fetchone()
+                observed["committed_claim"] = tuple(row_data) if row_data is not None else None
+            return {"outcome": {"status": "recorded"}}
+
+    try:
+        with app.app_context():
+            issuer = User(username="lease_probe_issuer", role="admin")
+            issuer.set_password("isolated-lease-proof")
+            db.session.add(issuer)
+            db.session.flush()
+            _tournament, event, results, run, _actor = _seed_issued_shadow_run(
+                db.session,
+                issuer,
+            )
+            results[0].status = "completed"
+            results[0].result_value = 41.3
+            results[1].status = "dnf"
+            capture_shadow_outcome_revisions(event, actor_id=issuer.id)
+            outbox_id = run.settlement_outbox[-1].id
+            observed["outbox_id"] = outbox_id
+            db.session.commit()
+
+            result = deliver_shadow_settlement_outbox(
+                client=ProbeOutcomeClient(),
+                limit=5,
+                commit=True,
+            )
+            assert result.recorded == 1
+            assert observed["in_transaction"] is False
+            assert observed["identity_map_len"] == 0
+            assert observed["committed_claim"] is not None
+            assert observed["committed_claim"][0] == "pending"
+            assert observed["committed_claim"][1] == 1
+            assert observed["committed_claim"][2] is not None
+            assert observed["committed_claim"][3] is not None
+
+            final_row = db.session.get(ShadowSettlementOutbox, outbox_id)
+            assert final_row.delivery_status == "recorded"
+            assert final_row.lease_token is None
+            assert final_row.lease_expires_at is None
+            db.session.remove()
+            db.engine.dispose()
+    finally:
+        drop_test_db(db_handle)
+
+
+@pytest.mark.skipif(
+    os.environ.get("PROAM_UNIT_PG") != "1",
+    reason="requires the isolated PROAM_UNIT_PG PostgreSQL clone",
+)
+def test_postgres_delivery_holds_no_row_lock_or_open_tx_across_http():
+    from sqlalchemy import text as sa_text
+
+    from models import User
+    from tests.db_test_utils import create_test_app, drop_test_db
+
+    app, db_handle = create_test_app()
+    observed = {}
+
+    class PgProbeOutcomeClient:
+        def apply_outcome(self, run, actor, payload):
+            with db.engine.connect() as conn:
+                lock_count = conn.execute(
+                    sa_text(
+                        "SELECT count(*) FROM pg_locks l "
+                        "JOIN pg_class c ON l.relation = c.oid "
+                        "WHERE c.relname = 'shadow_settlement_outbox' "
+                        "AND l.mode LIKE '%Exclusive%'"
+                    )
+                ).scalar_one()
+                idle_in_tx = conn.execute(
+                    sa_text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE datname = current_database() "
+                        "AND pid <> pg_backend_pid() "
+                        "AND state = 'idle in transaction'"
+                    )
+                ).scalar_one()
+                observed["lock_count"] = lock_count
+                observed["idle_in_tx"] = idle_in_tx
+            return {"outcome": {"status": "recorded"}}
+
+    try:
+        with app.app_context():
+            issuer = User(username="pg_lock_probe_issuer", role="admin")
+            issuer.set_password("isolated-postgres-probe")
+            db.session.add(issuer)
+            db.session.flush()
+            _tournament, event, results, run, _actor = _seed_issued_shadow_run(
+                db.session,
+                issuer,
+            )
+            results[0].status = "completed"
+            results[0].result_value = 41.3
+            results[1].status = "dnf"
+            capture_shadow_outcome_revisions(event, actor_id=issuer.id)
+            outbox_id = run.settlement_outbox[-1].id
+            db.session.commit()
+
+            result = deliver_shadow_settlement_outbox(
+                client=PgProbeOutcomeClient(),
+                limit=5,
+                commit=True,
+            )
+            assert result.recorded == 1
+            assert observed["lock_count"] == 0
+            assert observed["idle_in_tx"] == 0
+            row = db.session.get(ShadowSettlementOutbox, outbox_id)
+            assert row.delivery_status == "recorded"
+            assert row.lease_token is None
+            assert row.lease_expires_at is None
+            db.session.remove()
+            db.engine.dispose()
+    finally:
+        drop_test_db(db_handle)
+
+
 def test_scoring_routes_never_drain_remote_outbox_inline(
     issued_shadow_run,
     auth_client,

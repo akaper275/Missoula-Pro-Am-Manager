@@ -155,8 +155,7 @@
                         </div>
                     </form>
 
-                    <script>
-                    // Nonce stamped by app.py:_inject_csp_nonce after_request hook.
+                    <script nonce="{{ csp_nonce() }}">
                     (function () {
                         var totalHeats = {{ total_heats | default(0) }};
                         var minFlights = {{ flight_count_min }};

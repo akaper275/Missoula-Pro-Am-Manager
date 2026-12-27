@@ -52,7 +52,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 var _spectatorSteps = [
     {
         icon: '<i class="bi bi-broadcast-pin"></i>',

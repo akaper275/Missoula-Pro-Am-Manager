@@ -2,7 +2,6 @@
 Flask application entry point for the Missoula Pro Am Tournament Manager.
 """
 import os
-import re
 import secrets as _secrets
 
 from flask import (
@@ -34,12 +33,6 @@ from services.logging_setup import (
     request_id_middleware,
 )
 
-# SECURITY FIX (CSO #7): pre-compiled regexes for after_request CSP nonce injection.
-# Each inline <script> and <style> tag in the response body gets the per-request
-# nonce stamped onto it so a strict CSP without 'unsafe-inline' still allows them.
-_SCRIPT_OPEN_RE = re.compile(r'<script\b([^>]*)>', re.IGNORECASE)
-_STYLE_OPEN_RE = re.compile(r'<style\b([^>]*)>', re.IGNORECASE)
-
 
 def _static_version_token(app) -> str:
     """Cache-bust token derived from theme.css mtime.
@@ -60,31 +53,6 @@ def _static_version_token(app) -> str:
     except OSError:
         return '0'
 
-
-def _inject_csp_nonce(body: str, nonce: str) -> str:
-    """Stamp nonce="<nonce>" onto every inline <script> and <style> open tag.
-
-    Skips tags that already carry a nonce= attribute. External scripts (with
-    src=) get a nonce too — harmless and keeps things uniform.
-    """
-    if not nonce or not body:
-        return body
-
-    def _script(match):
-        attrs = match.group(1) or ''
-        if 'nonce=' in attrs.lower():
-            return match.group(0)
-        return f'<script nonce="{nonce}"{attrs}>'
-
-    def _style(match):
-        attrs = match.group(1) or ''
-        if 'nonce=' in attrs.lower():
-            return match.group(0)
-        return f'<style nonce="{nonce}"{attrs}>'
-
-    body = _SCRIPT_OPEN_RE.sub(_script, body)
-    body = _STYLE_OPEN_RE.sub(_style, body)
-    return body
 
 HAS_FLASK_LOGIN = True
 try:
@@ -359,6 +327,18 @@ def _create_app_inner():
 
     app.jinja_env.tests['search'] = _jinja_search
 
+    def _csp_nonce() -> str:
+        from flask import has_request_context
+        if not has_request_context():
+            return ''
+        nonce = getattr(g, 'csp_nonce', '')
+        if not nonce:
+            nonce = _secrets.token_urlsafe(16)
+            g.csp_nonce = nonce
+        return nonce
+
+    app.jinja_env.globals['csp_nonce'] = _csp_nonce
+
     # Register blueprints
     from routes.demo_data import demo_bp
     from routes.domain_conflicts import bp as domain_conflicts_bp
@@ -505,16 +485,12 @@ def _create_app_inner():
 
     @app.after_request
     def apply_html_post_processing(response: Response):
-        """Final HTML body transforms: language translation + CSP nonce injection.
+        """Final HTML body transforms: language translation.
 
-        Both transforms need to mutate the response body, so they share a single
-        round-trip through response.get_data() / set_data() to keep cost down.
-
-        SECURITY FIX (CSO #7): the CSP nonce injector stamps every inline
-        <script> and <style> open tag with the per-request nonce so a strict
-        CSP without 'unsafe-inline' still permits them. Inline event handlers
-        (onclick=, onsubmit=, ...) are NOT covered by nonce — they were
-        converted to data-attribute delegation in csp_handlers.js.
+        CSP nonces are rendered explicitly in Jinja templates via
+        ``nonce="{{ csp_nonce() }}"`` rather than post-render regex injection,
+        so untrusted template variables containing ``<script>`` never receive a
+        nonce.
         """
         content_type = response.content_type or ''
         if response.direct_passthrough or 'text/html' not in content_type:
@@ -523,28 +499,15 @@ def _create_app_inner():
             return response
 
         body = response.get_data(as_text=True)
-        changed = False
 
-        # 1. Full-page translation for any non-default language that has a
+        # Full-page translation for any non-default language that has a
         # phrase map (currently Russian). The DEFAULT_LANGUAGE ('en') is the
         # source text — no translation pass needed for it.
         active_lang = text.get_language()
         if active_lang != text.DEFAULT_LANGUAGE and active_lang in text.TRANSLATIONS:
             translated = text.translate_html(body, lang=active_lang)
             if translated != body:
-                body = translated
-                changed = True
-
-        # 2. CSP nonce injection (always, when a nonce was generated)
-        nonce = getattr(g, 'csp_nonce', None)
-        if nonce:
-            new_body = _inject_csp_nonce(body, nonce)
-            if new_body != body:
-                body = new_body
-                changed = True
-
-        if changed:
-            response.set_data(body)
+                response.set_data(translated)
         return response
 
     # --- Security headers ---
@@ -559,10 +522,10 @@ def _create_app_inner():
             )
         # SECURITY FIX (CSO #7): nonce-based CSP for script-src.
         #
-        # 'unsafe-inline' is dropped from script-src — inline <script> blocks
-        # are stamped with the per-request nonce by apply_html_post_processing,
-        # and inline event handlers (onclick=, onsubmit=, ...) were converted
-        # to data-attribute delegation in static/js/csp_handlers.js.
+        # 'unsafe-inline' is dropped from script-src — legitimate <script>
+        # tags carry nonce="{{ csp_nonce() }}" explicitly in templates, and
+        # inline event handlers (onclick=, onsubmit=, ...) were converted to
+        # data-attribute delegation in static/js/csp_handlers.js.
         #
         # style-src KEEPS 'unsafe-inline' (no nonce) because CSP3 browsers
         # ignore 'unsafe-inline' once a nonce is present, which would break

@@ -25,7 +25,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 EXPECTED_CONTRACT_DIGEST = "8b0a11a6613c74ad7a5e01f3fe99d6bbede8b94dc7cdffe27930b5d0193d90db"
-EXPECTED_STRATHMARK_COMMIT = "c382b3f4e719a8621a373e3fa2ec2400bdb9ecd4"
+EXPECTED_STRATHMARK_COMMIT = "ada66067e681fe480f27bc04a8b681b6d3c71d0d"
 EXPECTED_PATHS = frozenset(
     {
         "/health",

@@ -714,7 +714,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 function proamTogglePartner(select, memberId) {
     var opt = select.options[select.selectedIndex];
     var partnered = opt.getAttribute('data-partnered') === 'true';

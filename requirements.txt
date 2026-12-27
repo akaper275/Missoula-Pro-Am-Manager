@@ -59,7 +59,7 @@ sentry-sdk==2.22.0
 # Extras enabled only for the retained legacy official workflow:
 #   [db] — Supabase client used by services/strathmark_sync.py
 #   [ml] — historical official mark-assignment dependencies
-strathmark[db,ml] @ git+https://github.com/akaper275/STRATHMARK@c382b3f4e719a8621a373e3fa2ec2400bdb9ecd4
+strathmark[db,ml] @ git+https://github.com/akaper275/STRATHMARK@ada66067e681fe480f27bc04a8b681b6d3c71d0d
 
 # Optional: SMS notifications (install to enable Twilio SMS features)
 # twilio>=8.0.0

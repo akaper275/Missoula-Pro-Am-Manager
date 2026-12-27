@@ -492,7 +492,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.addEventListener('DOMContentLoaded', function () {
 
     // ── Running totals for new template builder ──────────────────────────

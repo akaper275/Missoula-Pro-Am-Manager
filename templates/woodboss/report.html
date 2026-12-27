@@ -517,7 +517,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 function copyShareLink() {
     var url = document.getElementById('shareUrl').textContent.trim();
     if (navigator.clipboard) {

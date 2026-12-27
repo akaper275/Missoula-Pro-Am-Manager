@@ -143,7 +143,7 @@ def upload_pro_entries(tournament_id):
             )
             from services.pro_entry_importer import compute_review_flags, parse_pro_entries
             entries = parse_pro_entries(upload_path)
-        except Exception as exc:
+        except Exception:
             current_app.logger.exception(
                 'Pro-entry parse failed for tournament %s upload %s', tournament_id, upload_path,
             )

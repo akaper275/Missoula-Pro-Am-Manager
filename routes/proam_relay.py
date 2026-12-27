@@ -164,7 +164,7 @@ def redraw_lottery(tournament_id):
             return redirect(url_for('proam_relay.relay_dashboard', tournament_id=tournament_id))
 
     try:
-        result = relay.redraw_lottery(
+        relay.redraw_lottery(
             num_teams=num_teams,
             expected_digest=request.form.get('expected_relay_digest'),
         )

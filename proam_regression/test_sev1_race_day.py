@@ -432,7 +432,7 @@ def test_college_competitor_can_be_added_to_a_heat_day_of(client, sql, flashes):
     ROSTER = ("SELECT a.competitor_id FROM heat_assignments a "
               "WHERE a.heat_id = :h ORDER BY a.id")
     before = [r[0] for r in sql(ROSTER, h=hid)]
-    r = client.post(
+    client.post(
         f"/scheduling/{TID}/event/{eid}/add-to-heat",
         data={"competitor_id": str(cid), "heat_id": str(hid)},
     )

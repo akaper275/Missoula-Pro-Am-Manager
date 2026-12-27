@@ -252,7 +252,7 @@ class TestCanonicalDedup:
 
 
 class TestReviewFlagsConflict:
-    def _entry(self, l: bool, r: bool) -> dict:
+    def _entry(self, left_flag: bool, right_flag: bool) -> dict:
         """Minimal entry dict with the raw L/R flags required by the flag logic."""
         return {
             "name": "Alex",
@@ -260,8 +260,8 @@ class TestReviewFlagsConflict:
             "partners": {},
             "gear_sharing": False,
             "gear_sharing_details": None,
-            "_raw_springboard_l": l,
-            "_raw_springboard_r": r,
+            "_raw_springboard_l": left_flag,
+            "_raw_springboard_r": right_flag,
         }
 
     def test_both_l_and_r_flags_conflict(self):

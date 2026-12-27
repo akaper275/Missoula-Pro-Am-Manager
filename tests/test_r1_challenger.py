@@ -202,6 +202,69 @@ def test_error_pages_inject_csp_nonce_on_inline_scripts(app, db_session):
     assert missing_403 == [], f'403 inline scripts lack matching CSP nonce: {missing_403}'
 
 
+def test_csp_nonce_on_all_legitimate_scripts_and_never_on_injected_scripts(app, db_session):
+    """Legitimate inline/external <script> tags carry csp_nonce(); injected <script> tags never do."""
+    from flask import render_template_string
+    from markupsafe import Markup
+
+    tournament, _ev_pro, users = _seed_tournament_with_users(db_session)
+    client = app.test_client()
+    _login_user(client, users[User.ROLE_ADMIN])
+
+    # 1. Verify both inline and external <script> tags on an HTML page carry matching nonce.
+    resp = client.get(f'/tournament/{tournament.id}')
+    assert resp.status_code == 200
+    csp = resp.headers.get('Content-Security-Policy', '')
+    nonce_match = re.search(r"'nonce-([^']+)'", csp)
+    assert nonce_match is not None
+    expected_nonce = nonce_match.group(1)
+
+    class _AllScriptParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.scripts: list[dict[str, str | None]] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == 'script':
+                self.scripts.append(dict(attrs))
+
+    parser = _AllScriptParser()
+    parser.feed(resp.get_data(as_text=True))
+    assert parser.scripts
+    assert any('src' in s for s in parser.scripts)
+    assert any('src' not in s for s in parser.scripts)
+    bad = [s for s in parser.scripts if s.get('nonce') != expected_nonce]
+    assert bad == [], f'Scripts missing matching CSP nonce: {bad}'
+
+    # 2. Escaped template variable containing <script> must stay escaped without a nonce.
+    anon_client = app.test_client()
+    with anon_client.session_transaction() as sess:
+        sess['_flashes'] = [('info', '<script>alert("xss")</script>')]
+    login_resp = anon_client.get('/auth/login')
+    assert login_resp.status_code == 200
+    login_html = login_resp.get_data(as_text=True)
+    assert '&lt;script&gt;alert(' in login_html
+    assert '<script nonce=' not in login_html.split('alert(')[0][-40:]
+
+    # 3. Simulated raw Markup injection in a template variable must NEVER receive a nonce.
+    with app.test_request_context('/_test_csp_injection_probe'):
+        app.preprocess_request()
+        injected = Markup('<script>window.__injected = true;</script>')
+        rendered = render_template_string(
+            '<script nonce="{{ csp_nonce() }}">var ok = 1;</script>{{ payload }}',
+            payload=injected,
+        )
+        probe_resp = app.process_response(app.make_response(rendered))
+        probe_csp = probe_resp.headers.get('Content-Security-Policy', '')
+        probe_nonce = re.search(r"'nonce-([^']+)'", probe_csp).group(1)
+
+        probe_parser = _AllScriptParser()
+        probe_parser.feed(probe_resp.get_data(as_text=True))
+        assert len(probe_parser.scripts) == 2
+        assert probe_parser.scripts[0].get('nonce') == probe_nonce
+        assert 'nonce' not in probe_parser.scripts[1]
+
+
 def test_base_html_confirm_stops_immediate_propagation_before_data_loading():
     """Form-level [data-confirm] must call stopImmediatePropagation() so [data-loading] does not lock buttons pre-confirm."""
     base_html = (REPO_ROOT / 'templates' / 'base.html').read_text(encoding='utf-8')

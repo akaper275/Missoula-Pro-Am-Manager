@@ -151,7 +151,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
     var searchInput = document.getElementById('competitorSearch');
     if (searchInput) {
         searchInput.addEventListener('input', function () {

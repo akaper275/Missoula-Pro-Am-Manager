@@ -193,7 +193,7 @@
 
 {% block extra_js %}
 {% if competitor_type == 'pro' %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 var _proSteps = [
     {
         icon: '<i class="bi bi-person-badge-fill"></i>',
