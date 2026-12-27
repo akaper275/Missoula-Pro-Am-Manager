@@ -512,9 +512,16 @@ document.addEventListener('DOMContentLoaded', function () {
     const scoringOrder     = {{ event.scoring_order|tojson }};
     const requiresDualRuns = {{ 'true' if event.requires_dual_runs else 'false' }};
     const requiresTriple   = {{ 'true' if event.requires_triple_runs else 'false' }};
+    const isHandicap       = {{ 'true' if event.is_handicap else 'false' }};
+    const handicapAuthorityMode = {{ (event.handicap_authority_mode or 'official')|tojson }};
+    const scoringType      = {{ event.scoring_type|tojson }};
     const isFinalized      = {{ 'true' if event.is_finalized else 'false' }};
     const liveUrl          = {{ url_for('scoring.live_standings', tournament_id=tournament.id, event_id=event.id)|tojson }};
-    const csrfToken        = document.querySelector('[name=csrf_token]') ? document.querySelector('[name=csrf_token]').value : '';
+    const csrfInput        = document.querySelector('[name=csrf_token]');
+    const csrfMeta         = document.querySelector('meta[name="csrf-token"]');
+    const csrfToken        = (csrfInput && csrfInput.value)
+        || (csrfMeta && csrfMeta.getAttribute('content'))
+        || '';
 
     /* ── Live standings poll ─────────────────────────────────────────────── */
     const livePanel   = document.getElementById('liveStandingsPanel');
@@ -661,7 +668,8 @@ document.addEventListener('DOMContentLoaded', function () {
             result_value: {{ 'null' if r.result_value is none else r.result_value }},
             run1_value: {{ 'null' if r.run1_value is none else r.run1_value }},
             run2_value: {{ 'null' if r.run2_value is none else r.run2_value }},
-            best_run: {{ 'null' if r.best_run is none else r.best_run }}
+            best_run: {{ 'null' if r.best_run is none else r.best_run }},
+            handicap_factor: {{ (r.handicap_factor or 0.0)|float }}
         }{% if not loop.last %},{% endif %}
         {% endfor %}
     ];
@@ -670,20 +678,86 @@ document.addEventListener('DOMContentLoaded', function () {
         const names = entry.competitor_names || {};
         const payload = entry.payload || {};
         const runN = Number(entry.run_number || 1);
+        const runSuffix = (requiresDualRuns && runN === 2) ? 'run2' : 'run1';
+        const cids = new Set();
         Object.keys(payload).forEach(key => {
-            if (!key.startsWith('result_')) return;
-            const cid = Number(key.replace('result_', ''));
-            const val = parseFloat(payload[key]);
-            if (isNaN(val)) return;
-            if (!map[cid]) map[cid] = {competitor_id: cid, competitor_name: names[String(cid)] || `#${cid}`, status:'completed', result_value:null, run1_value:null, run2_value:null, best_run:null};
+            const m = key.match(/^(?:result[23]?|t[12]_run[12]|status)_(\d+)$/);
+            if (m) cids.add(Number(m[1]));
+        });
+
+        cids.forEach(cid => {
+            if (!map[cid]) {
+                map[cid] = {
+                    competitor_id: cid,
+                    competitor_name: names[String(cid)] || `#${cid}`,
+                    status: 'completed',
+                    result_value: null,
+                    run1_value: null,
+                    run2_value: null,
+                    best_run: null,
+                    handicap_factor: 0
+                };
+            }
             const row = map[cid];
-            row.status = payload[`status_${cid}`] || 'completed';
+            if (payload[`status_${cid}`]) {
+                row.status = payload[`status_${cid}`];
+            }
+
+            if (requiresTriple) {
+                const raw1 = payload[`result_${cid}`];
+                const raw2 = payload[`result2_${cid}`];
+                const raw3 = payload[`result3_${cid}`];
+                const vals = [raw1, raw2, raw3].map(v => parseFloat(v)).filter(v => Number.isFinite(v));
+                if (vals.length) {
+                    row.result_value = vals.reduce((acc, v) => acc + v, 0);
+                }
+                return;
+            }
+
+            const hasT1 = payload[`t1_${runSuffix}_${cid}`] !== undefined && payload[`t1_${runSuffix}_${cid}`] !== '';
+            const hasT2 = payload[`t2_${runSuffix}_${cid}`] !== undefined && payload[`t2_${runSuffix}_${cid}`] !== '';
+            if (hasT1 || hasT2) {
+                const t1 = parseFloat(payload[`t1_${runSuffix}_${cid}`]);
+                const t2 = parseFloat(payload[`t2_${runSuffix}_${cid}`]);
+                if (Number.isFinite(t1) && t1 >= 0 && Number.isFinite(t2) && t2 >= 0) {
+                    const avg = (t1 + t2) / 2;
+                    if (requiresDualRuns) {
+                        if (runN === 1) row.run1_value = avg; else row.run2_value = avg;
+                        const runs = [row.run1_value, row.run2_value].filter(v => v !== null).map(Number);
+                        if (runs.length) {
+                            row.best_run = scoringOrder === 'lowest_wins' ? Math.min(...runs) : Math.max(...runs);
+                            row.result_value = row.best_run;
+                        }
+                    } else {
+                        row.result_value = avg;
+                    }
+                } else if (hasT1 !== hasT2) {
+                    row.status = 'partial';
+                }
+                return;
+            }
+
+            const val = parseFloat(payload[`result_${cid}`]);
+            if (!Number.isFinite(val)) return;
             if (requiresDualRuns) {
                 if (runN === 1) row.run1_value = val; else row.run2_value = val;
                 const runs = [row.run1_value, row.run2_value].filter(v => v !== null).map(Number);
-                if (runs.length) { row.best_run = scoringOrder === 'lowest_wins' ? Math.min(...runs) : Math.max(...runs); row.result_value = row.best_run; }
-            } else { row.result_value = val; }
+                if (runs.length) {
+                    row.best_run = scoringOrder === 'lowest_wins' ? Math.min(...runs) : Math.max(...runs);
+                    row.result_value = row.best_run;
+                }
+            } else {
+                row.result_value = val;
+            }
         });
+    }
+
+    function provisionalMetric(row) {
+        let metric = Number(row.result_value);
+        if (isHandicap && handicapAuthorityMode === 'official' && scoringType === 'time') {
+            metric += Number(row.handicap_factor || 0);
+        }
+        return metric;
     }
 
     function renderOffline() {
@@ -693,16 +767,22 @@ document.addEventListener('DOMContentLoaded', function () {
         seededResults.forEach(r => { map[r.competitor_id] = Object.assign({}, r); });
         q.forEach(e => applyQueuedHeat(map, e));
         const ranked = Object.values(map).filter(r => r.status === 'completed' && r.result_value !== null);
-        ranked.sort((a,b) => scoringOrder === 'lowest_wins' ? a.result_value - b.result_value : b.result_value - a.result_value);
+        ranked.sort((a,b) => scoringOrder === 'lowest_wins'
+            ? provisionalMetric(a) - provisionalMetric(b)
+            : provisionalMetric(b) - provisionalMetric(a));
         // SECURITY FIX (CSO #1): escape server-supplied strings before innerHTML
-        offlineBody.innerHTML = ranked.slice(0,12).map((r,i) =>
-            `<div>${i+1}. ${escapeHtml(r.competitor_name)} — ${Number(r.result_value).toFixed(requiresTriple ? 0 : 2)}</div>`
-        ).join('') || '<div>No complete provisional results yet.</div>';
+        offlineBody.innerHTML = ranked.slice(0,12).map((r,i) => {
+            const finish = provisionalMetric(r);
+            const displayVal = (isHandicap && handicapAuthorityMode === 'official' && scoringType === 'time')
+                ? `${finish.toFixed(2)}s (raw ${Number(r.result_value).toFixed(2)}s)`
+                : Number(r.result_value).toFixed(requiresTriple ? 0 : 2);
+            return `<div>${i+1}. ${escapeHtml(r.competitor_name)} — ${displayVal}</div>`;
+        }).join('') || '<div>No complete provisional results yet.</div>';
         pendingBadge.textContent = `${q.length} pending`;
         offlineCard.classList.remove('d-none');
     }
 
-    window.addEventListener('storage', e => { if (e.key === 'proam_offline_queue') renderOffline(); });
+    window.addEventListener('storage', e => { if (e.key === window.ProAmOfflineQueue.key) renderOffline(); });
     renderOffline();
 
     /* ── Undo notification (from ?undo_heat= param) ─────────────────────── */

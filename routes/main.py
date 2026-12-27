@@ -303,7 +303,9 @@ def tournament_detail(tournament_id):
 def tournament_setup(tournament_id):
     """Consolidated setup page: events, wood specs, and tournament dates."""
     tournament = db.get_or_404(Tournament, tournament_id)
-    active_tab = request.args.get('tab', 'payouts')
+    active_tab = request.args.get('tab', 'settings')
+    if active_tab not in {'settings', 'events', 'wood', 'payouts'}:
+        active_tab = 'settings'
 
     # Events tab data — helpers live in scheduling.py
     import config as app_config
@@ -809,6 +811,7 @@ def ops_dashboard(tid):
 
     from models.audit_log import AuditLog
     from models.event import EventResult
+    from models.user import User
 
     # ------------------------------------------------------------------
     # Section 1: Live scratch feed — last 20 competitor_scratched entries
@@ -822,16 +825,111 @@ def ops_dashboard(tid):
         .limit(100)
         .all()
     )
-    scratch_feed = []
+    raw_scratch_rows = []
     for entry in _all_scratches:
         try:
             details = json.loads(entry.details_json or '{}')
             if details.get('tournament_id') == tid:
-                scratch_feed.append(entry)
-                if len(scratch_feed) >= 20:
+                raw_scratch_rows.append((entry, details))
+                if len(raw_scratch_rows) >= 20:
                     break
         except (json.JSONDecodeError, TypeError):
             continue
+
+    college_ids = set()
+    pro_ids = set()
+    unknown_ids = set()
+    actor_ids = set()
+    for entry, details in raw_scratch_rows:
+        if entry.actor_user_id is not None:
+            actor_ids.add(entry.actor_user_id)
+        if entry.entity_id is None:
+            continue
+        snapshot = (
+            details.get('scratch_snapshot')
+            if isinstance(details.get('scratch_snapshot'), dict)
+            else {}
+        )
+        comp_type = snapshot.get('competitor_type') or details.get('competitor_type')
+        if not comp_type and entry.entity_type in ('college_competitor', 'college'):
+            comp_type = 'college'
+        elif not comp_type and entry.entity_type in ('pro_competitor', 'pro'):
+            comp_type = 'pro'
+        if comp_type == 'college':
+            college_ids.add(entry.entity_id)
+        elif comp_type == 'pro':
+            pro_ids.add(entry.entity_id)
+        else:
+            unknown_ids.add(entry.entity_id)
+
+    college_by_id = {}
+    if college_ids or unknown_ids:
+        for comp in CollegeCompetitor.query.filter(
+            CollegeCompetitor.tournament_id == tid,
+            CollegeCompetitor.id.in_(college_ids | unknown_ids),
+        ).all():
+            college_by_id[comp.id] = comp.display_name or comp.name
+
+    pro_by_id = {}
+    if pro_ids or unknown_ids:
+        for comp in ProCompetitor.query.filter(
+            ProCompetitor.tournament_id == tid,
+            ProCompetitor.id.in_(pro_ids | unknown_ids),
+        ).all():
+            pro_by_id[comp.id] = comp.display_name or comp.name
+
+    actor_by_id = {}
+    if actor_ids:
+        for user in User.query.filter(User.id.in_(actor_ids)).all():
+            actor_by_id[user.id] = user.display_name or user.username
+
+    scratch_feed = []
+    for entry, details in raw_scratch_rows:
+        snapshot = (
+            details.get('scratch_snapshot')
+            if isinstance(details.get('scratch_snapshot'), dict)
+            else {}
+        )
+        comp_type = snapshot.get('competitor_type') or details.get('competitor_type')
+        if not comp_type and entry.entity_type in ('college_competitor', 'college'):
+            comp_type = 'college'
+        elif not comp_type and entry.entity_type in ('pro_competitor', 'pro'):
+            comp_type = 'pro'
+
+        competitor_name = snapshot.get('competitor_name') or details.get('competitor_name')
+        if not competitor_name and entry.entity_id is not None:
+            if comp_type == 'college':
+                competitor_name = college_by_id.get(entry.entity_id)
+            elif comp_type == 'pro':
+                competitor_name = pro_by_id.get(entry.entity_id)
+            else:
+                competitor_name = (
+                    pro_by_id.get(entry.entity_id)
+                    or college_by_id.get(entry.entity_id)
+                )
+        if not competitor_name:
+            competitor_name = (
+                f'Competitor #{entry.entity_id}'
+                if entry.entity_id is not None
+                else '—'
+            )
+
+        if entry.actor_user_id is not None:
+            actor_name = (
+                actor_by_id.get(entry.actor_user_id)
+                or f'Judge #{entry.actor_user_id}'
+            )
+        else:
+            actor_name = 'System'
+
+        scratch_feed.append({
+            'created_at': entry.created_at,
+            'entity_id': entry.entity_id,
+            'actor_user_id': entry.actor_user_id,
+            'competitor_type': comp_type,
+            'competitor_name': competitor_name,
+            'actor_name': actor_name,
+        })
 
     # ------------------------------------------------------------------
     # Section 2: Relay team health

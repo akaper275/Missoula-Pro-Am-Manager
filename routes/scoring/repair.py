@@ -37,6 +37,7 @@ def repair_points(tournament_id: int):
 
     tournament = db.get_or_404(Tournament, tournament_id)
     tournament = _scoring_pkg.lock_tournament_schedule(tournament)
+    tournament_name = tournament.name
 
     competitors = CollegeCompetitor.query.filter_by(tournament_id=tournament_id).all()
     competitor_ids = [c.id for c in competitors]
@@ -47,6 +48,11 @@ def repair_points(tournament_id: int):
             engine._rebuild_individual_points(competitor_ids)
             for team in teams:
                 team.recalculate_points()
+        log_action('points_cache_rebuilt', 'tournament', tournament_id, {
+            'competitors_rebuilt': len(competitor_ids),
+            'teams_rebuilt': len(teams),
+            'judge_user_id': _current_user_id(),
+        })
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -54,20 +60,15 @@ def repair_points(tournament_id: int):
         return jsonify({'ok': False, 'message': 'Repair failed due to an internal error.'}), 500
 
     invalidate_tournament_caches(tournament_id)
-    log_action('points_cache_rebuilt', 'tournament', tournament_id, {
-        'competitors_rebuilt': len(competitor_ids),
-        'teams_rebuilt': len(teams),
-        'judge_user_id': _current_user_id(),
-    })
 
     return jsonify({
         'ok': True,
         'tournament_id': tournament_id,
-        'tournament_name': tournament.name,
+        'tournament_name': tournament_name,
         'competitors_rebuilt': len(competitor_ids),
         'teams_rebuilt': len(teams),
         'message': (
             f'Rebuilt {len(competitor_ids)} competitor(s) and '
-            f'{len(teams)} team(s) for {tournament.name}.'
+            f'{len(teams)} team(s) for {tournament_name}.'
         ),
     })

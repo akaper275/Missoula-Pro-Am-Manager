@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date
 from functools import wraps
 
@@ -13,7 +14,16 @@ from sqlalchemy.orm.exc import StaleDataError
 
 import strings as text
 from database import db
-from models import Event, ShadowHandicapRun, Tournament, User
+from models import (
+    CollegeCompetitor,
+    CompetitorExternalIdentity,
+    Event,
+    Heat,
+    ProCompetitor,
+    ShadowHandicapRun,
+    Tournament,
+    User,
+)
 from services.audit import log_action
 from services.flight_builder import lock_tournament_schedule, sqlite_schedule_writer_guard
 from services.shadow_context import (
@@ -106,6 +116,254 @@ def _load_event(tournament_id: int, event_id: int):
     tournament = db.get_or_404(Tournament, tournament_id)
     event = Event.query.filter_by(id=event_id, tournament_id=tournament.id).first_or_404()
     return tournament, event
+
+
+def _normalize_urn_slug(raw: str | None, default: str = "general") -> str:
+    slug = re.sub(r"[^a-z0-9_.-]+", "-", (raw or default).lower()).strip("-")
+    return slug or default
+
+
+def _build_competitor_name_map(event: Event, view, outcomes) -> dict[str, str]:
+    ext_ids: set[str] = set()
+    if view:
+        for pred in view.predictions:
+            cid = pred.get("competitor_id")
+            if isinstance(cid, str):
+                ext_ids.add(cid)
+    for outcome in outcomes or ():
+        cid = getattr(outcome, "competitor_id", None)
+        if isinstance(cid, str):
+            ext_ids.add(cid)
+    if not ext_ids:
+        return {}
+    mappings = CompetitorExternalIdentity.query.filter(
+        CompetitorExternalIdentity.namespace == "strathmark",
+        CompetitorExternalIdentity.external_id.in_(ext_ids),
+    ).all()
+    if not mappings:
+        return {}
+    uids = [m.competitor_uid for m in mappings]
+    primary_model = CollegeCompetitor if event.event_type == "college" else ProCompetitor
+    secondary_model = ProCompetitor if event.event_type == "college" else CollegeCompetitor
+    by_uid = {
+        c.uid: c.display_name
+        for c in primary_model.query.filter(primary_model.uid.in_(uids)).all()
+    }
+    if len(by_uid) < len(uids):
+        for c in secondary_model.query.filter(secondary_model.uid.in_(uids)).all():
+            by_uid.setdefault(c.uid, c.display_name)
+    return {
+        m.external_id: by_uid[m.competitor_uid]
+        for m in mappings
+        if m.competitor_uid in by_uid
+    }
+
+
+def _build_prediction_meta_map(run: ShadowHandicapRun | None, view) -> dict[str, dict]:
+    if not run or not view or not view.predictions:
+        return {}
+    diagnostics_by_id: dict[str, dict] = {}
+    if run.receipts:
+        try:
+            core = json.loads(run.receipts[-1].core_json)
+            for diag in core.get("evidence_diagnostics") or ():
+                if isinstance(diag, dict) and isinstance(diag.get("competitor_id"), str):
+                    diagnostics_by_id[diag["competitor_id"]] = diag
+        except (TypeError, ValueError):
+            pass
+
+    meta_map: dict[str, dict] = {}
+    for pred in view.predictions:
+        pid = pred.get("prediction_id") or pred.get("competitor_id")
+        cid = pred.get("competitor_id")
+        diag = diagnostics_by_id.get(cid, {}) if isinstance(cid, str) else {}
+        included_rows = int(diag.get("included_rows") or 0)
+        total_rows = int(diag.get("total_rows") or 0)
+        excluded_rows = int(diag.get("excluded_rows") or 0)
+        model_label = str(
+            pred.get("model_tier")
+            or pred.get("method")
+            or pred.get("source")
+            or pred.get("optimizer")
+            or "STRATHMARK V2"
+        )
+        interval = pred.get("interval")
+        interval_width: float | None = None
+        if (
+            isinstance(interval, dict)
+            and interval.get("upper") is not None
+            and interval.get("lower") is not None
+        ):
+            try:
+                interval_width = round(float(interval["upper"]) - float(interval["lower"]), 2)
+            except (TypeError, ValueError):
+                interval_width = None
+        if interval_width is None:
+            confidence_tier = "unavailable"
+        elif interval_width <= 6.0:
+            confidence_tier = "narrow"
+        elif interval_width <= 12.0:
+            confidence_tier = "moderate"
+        else:
+            confidence_tier = "wide"
+
+        outlier_reasons: list[str] = [str(w) for w in (pred.get("warnings") or []) if w]
+        if included_rows == 0:
+            outlier_reasons.append("No historical cuts (baseline/fallback)")
+        if interval_width is not None and interval_width > 10.0:
+            outlier_reasons.append(f"Wide 90% interval ({interval_width:.1f}s)")
+        assigned_mark = pred.get("assigned_mark")
+        if isinstance(assigned_mark, (int, float)) and float(assigned_mark) >= 30.0:
+            outlier_reasons.append(f"High mark ({assigned_mark}s)")
+
+        meta_map[str(pid)] = {
+            "model_label": model_label,
+            "included_rows": included_rows,
+            "total_rows": total_rows,
+            "excluded_rows": excluded_rows,
+            "interval_width": interval_width,
+            "confidence_tier": confidence_tier,
+            "is_outlier": bool(outlier_reasons),
+            "outlier_reasons": outlier_reasons,
+        }
+    return meta_map
+
+
+def _build_context_entities(tournament: Tournament, event: Event) -> dict:
+    stand_slug = _normalize_urn_slug(event.stand_type)
+    heats = (
+        Heat.query.filter_by(event_id=event.id)
+        .order_by(Heat.heat_number, Heat.run_number, Heat.id)
+        .all()
+    )
+
+    comp_model = CollegeCompetitor if event.event_type == "college" else ProCompetitor
+    all_cids: set[int] = set()
+    for h in heats:
+        all_cids.update(h.get_competitors())
+    for r in event.results.all():
+        all_cids.add(r.competitor_id)
+    comp_names = (
+        {
+            c.id: c.display_name
+            for c in comp_model.query.filter(comp_model.id.in_(all_cids)).all()
+        }
+        if all_cids
+        else {}
+    )
+
+    tournament_days = [
+        {"id": f"missoula:tournament-day:{tournament.id}:friday", "label": "Friday — College Day"},
+        {"id": f"missoula:tournament-day:{tournament.id}:saturday", "label": "Saturday — Pro Day"},
+        {"id": f"missoula:tournament-day:{tournament.id}:main", "label": "Main Tournament Day"},
+    ]
+    venues = [
+        {"id": "missoula:venue:missoula-fairgrounds", "label": "Missoula Fairgrounds"},
+        {"id": "missoula:venue:main-arena", "label": "Main Arena"},
+        {"id": "missoula:venue:practice-yard", "label": "Practice Yard"},
+    ]
+    time_windows = [
+        {
+            "id": f"missoula:time-window:{tournament.id}:{event.id}:event",
+            "label": f"{event.display_name} — Full Event",
+        }
+    ]
+    runs = []
+    entrant_runs = []
+    for h in heats:
+        time_windows.append({
+            "id": f"missoula:time-window:{tournament.id}:{event.id}:heat-{h.heat_number}-r{h.run_number}",
+            "label": f"Heat {h.heat_number} (Run {h.run_number})",
+        })
+        runs.append({
+            "id": f"missoula:run:{event.id}:heat-{h.heat_number}:r{h.run_number}",
+            "label": f"Heat {h.heat_number} · Run {h.run_number}",
+        })
+        for cid in h.get_competitors():
+            cname = comp_names.get(cid, f"Competitor #{cid}")
+            entrant_runs.append({
+                "id": f"missoula:entrant-run:{event.id}:heat-{h.heat_number}:comp-{cid}",
+                "label": f"{cname} — Heat {h.heat_number}",
+            })
+
+    if not runs:
+        runs.append({
+            "id": f"missoula:run:{event.id}:heat-1:r1",
+            "label": "Heat 1 · Run 1 (default)",
+        })
+    if not entrant_runs:
+        for cid in sorted(all_cids):
+            cname = comp_names.get(cid, f"Competitor #{cid}")
+            entrant_runs.append({
+                "id": f"missoula:entrant-run:{event.id}:heat-1:comp-{cid}",
+                "label": f"{cname} — Entrant",
+            })
+
+    materials = [
+        {
+            "id": f"missoula:material:{tournament.id}:{stand_slug}",
+            "label": f"{event.display_name} ({stand_slug})",
+        },
+        {
+            "id": f"missoula:material:{tournament.id}:{stand_slug}-backup",
+            "label": f"{event.display_name} Backup ({stand_slug})",
+        },
+    ]
+    batches = [
+        {"id": f"missoula:batch:{tournament.id}:{stand_slug}-01", "label": f"Batch 01 ({stand_slug})"},
+        {"id": f"missoula:batch:{tournament.id}:{stand_slug}-02", "label": f"Batch 02 ({stand_slug})"},
+    ]
+
+    unknown_groups = [
+        {
+            "label": "Materials",
+            "subject_type": "material",
+            "items": materials,
+        },
+        {
+            "label": "Time Windows",
+            "subject_type": "time_window",
+            "items": time_windows,
+        },
+        {
+            "label": "Tournament Days",
+            "subject_type": "tournament_day",
+            "items": tournament_days,
+        },
+        {
+            "label": "Runs",
+            "subject_type": "run",
+            "items": runs,
+        },
+        {
+            "label": "Entrant Runs",
+            "subject_type": "entrant_run",
+            "items": entrant_runs,
+        },
+    ]
+
+    return {
+        "tournament_days": tournament_days,
+        "venues": venues,
+        "time_windows": time_windows,
+        "materials": materials,
+        "batches": batches,
+        "runs": runs,
+        "entrant_runs": entrant_runs,
+        "unknown_groups": unknown_groups,
+        "subject_types": (
+            "material",
+            "time_window",
+            "tournament_day",
+            "run",
+            "entrant_run",
+            "field",
+            "event",
+            "outcome",
+            "heat_run",
+            "entrant",
+        ),
+    }
 
 
 def _record_known_context_task(run: ShadowHandicapRun, action: str) -> int:
@@ -381,6 +639,9 @@ def shadow_marks(tournament_id: int, event_id: int):
     view = build_shadow_operator_view(run, remote_status=remote_status) if run else None
     outcomes = build_shadow_standings(run) if run and run.receipts else ()
     context_audit = build_context_audit_export(run, actor=current_user) if run else None
+    competitor_name_map = _build_competitor_name_map(event, view, outcomes)
+    prediction_meta_map = _build_prediction_meta_map(run, view)
+    context_entities = _build_context_entities(tournament, event)
     return render_template(
         "scheduling/shadow_marks.html",
         tournament=tournament,
@@ -388,6 +649,9 @@ def shadow_marks(tournament_id: int, event_id: int):
         run=run,
         view=view,
         outcomes=outcomes,
+        competitor_name_map=competitor_name_map,
+        prediction_meta_map=prediction_meta_map,
+        context_entities=context_entities,
         outcome_state_token=outcome_state_token(run) if run else "",
         correction_reason_codes=tuple(sorted(CORRECTION_REASON_CODES)),
         context_audit=context_audit.payload if context_audit else None,

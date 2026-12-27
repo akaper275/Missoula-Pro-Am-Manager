@@ -39,7 +39,6 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                {% set total_heats = 0 %}
                                 {% for event in events %}
                                 {% set heat_count = event.heats.count() %}
                                 {% if heat_count > 0 %}

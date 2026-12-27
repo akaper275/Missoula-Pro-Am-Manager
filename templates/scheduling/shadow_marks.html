@@ -60,22 +60,65 @@
         <form method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="expected_version" value="{{ run.lifecycle_version }}">
+          {% if run.lifecycle == 'calculated' and view.predictions %}
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small text-muted">Review every competitor recommendation before issuing the sheet.</span>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-action="shadow-review-all">
+              <i class="bi bi-check2-all me-1"></i>Review All
+            </button>
+          </div>
+          {% endif %}
           <div class="table-responsive">
             <table class="table table-sm align-middle">
               <caption>Every row must be reviewed together. A zero-second recommendation is explicit and valid.</caption>
-              <thead><tr><th scope="col">Reviewed</th><th scope="col">Order</th><th scope="col">Competitor ID</th><th scope="col">Recommended start</th><th scope="col">Median elapsed</th><th scope="col">90% interval</th></tr></thead>
+              <thead><tr><th scope="col">Reviewed</th><th scope="col">Order</th><th scope="col">Competitor</th><th scope="col">Recommended start</th><th scope="col">Median elapsed</th><th scope="col">90% interval &amp; confidence</th><th scope="col">Model &amp; evidence</th></tr></thead>
               <tbody>
               {% for prediction in view.predictions %}
-                <tr>
+                {% set pmeta = prediction_meta_map.get(prediction.prediction_id|string, {}) %}
+                {% set comp_display = competitor_name_map.get(prediction.competitor_id, '') %}
+                <tr class="{{ 'table-warning' if pmeta.get('is_outlier') else '' }}">
                   <td><input class="form-check-input shadow-review-check" type="checkbox" name="review_prediction" value="{{ prediction.prediction_id }}" aria-label="Review recommendation {{ prediction.ordinal + 1 }}"></td>
                   <td>{{ prediction.ordinal + 1 }}</td>
-                  <td><code>{{ prediction.competitor_id }}</code></td>
+                  <td>
+                    {% if comp_display %}
+                      <strong>{{ comp_display }}</strong><br>
+                      <small class="text-muted"><code>{{ prediction.competitor_id }}</code></small>
+                    {% else %}
+                      <code>{{ prediction.competitor_id }}</code>
+                    {% endif %}
+                  </td>
                   <td>{{ prediction.assigned_mark }} s</td>
                   <td>{{ prediction.median_seconds }} s</td>
-                  <td>{% if prediction.interval %}{{ prediction.interval.lower }}–{{ prediction.interval.upper }} s{% else %}Unavailable{% endif %}</td>
+                  <td>
+                    {% if prediction.interval %}
+                      <div>{{ prediction.interval.lower }}–{{ prediction.interval.upper }} s</div>
+                      {% if pmeta.get('interval_width') is not none %}
+                        <span class="badge {% if pmeta.get('confidence_tier') == 'narrow' %}bg-success{% elif pmeta.get('confidence_tier') == 'moderate' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                          &plusmn;{{ '%.1f'|format(pmeta.get('interval_width') / 2) }}s (width {{ '%.1f'|format(pmeta.get('interval_width')) }}s)
+                        </span>
+                      {% endif %}
+                    {% else %}
+                      <span class="text-muted">Unavailable</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <span class="badge bg-info text-dark">{{ pmeta.get('model_label', 'STRATHMARK V2') }}</span>
+                    <div class="small text-muted mt-1">
+                      {{ pmeta.get('included_rows', 0) }}/{{ pmeta.get('total_rows', 0) }} cuts
+                      {% if pmeta.get('excluded_rows', 0) %}({{ pmeta.get('excluded_rows') }} excluded){% endif %}
+                    </div>
+                    {% if pmeta.get('is_outlier') %}
+                      <div class="mt-1">
+                        <span class="badge bg-warning text-dark">Outlier / Low Evidence</span>
+                        {% for reason in pmeta.get('outlier_reasons', []) %}
+                          <div class="small text-danger">{{ reason }}</div>
+                        {% endfor %}
+                      </div>
+                    {% endif %}
+                  </td>
                 </tr>
               {% else %}
-                <tr><td colspan="6">No trusted recommendations recorded yet.</td></tr>
+                <tr><td colspan="7">No trusted recommendations recorded yet.</td></tr>
               {% endfor %}
               </tbody>
             </table>
@@ -220,9 +263,22 @@
               {% endfor %}
             </select>
             <label class="form-label" for="unknown-context-subject-type">Scope type</label>
-            <input class="form-control mb-2" id="unknown-context-subject-type" name="subject_type" maxlength="40" placeholder="material, run, time_window…" required>
-            <label class="form-label" for="unknown-context-subject-id">Stable scope ID</label>
-            <input class="form-control mb-2" id="unknown-context-subject-id" name="subject_id" maxlength="224" placeholder="missoula:material:…" required>
+            <select class="form-select mb-2" id="unknown-context-subject-type" name="subject_type" required>
+              {% for st in context_entities.subject_types %}
+                <option value="{{ st }}">{{ st.replace('_', ' ')|title }}</option>
+              {% endfor %}
+            </select>
+            <label class="form-label" for="unknown-context-subject-id">Scope entity</label>
+            <select class="form-select mb-2" id="unknown-context-subject-id" name="subject_id" required>
+              <option value="">Choose a scope entity</option>
+              {% for grp in context_entities.unknown_groups %}
+                <optgroup label="{{ grp.label }}">
+                  {% for item in grp['items'] %}
+                    <option value="{{ item.id }}" data-subject-type="{{ grp.subject_type }}">{{ item.label }}</option>
+                  {% endfor %}
+                </optgroup>
+              {% endfor %}
+            </select>
             <p class="form-text">Missing is recorded as unknown—not false or zero. Do not enter names, medical notes, contact details, or free text.</p>
             <button class="btn btn-outline-primary shadow-touch-target" type="submit">Record explicit unknown</button>
           </form>
@@ -234,8 +290,22 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="record_context_venue">
             <input type="hidden" name="expected_context_token" value="{{ context_state_token }}">
-            <div class="col-md-6"><label class="form-label" for="venue-subject-id">Tournament-day ID</label><input class="form-control" id="venue-subject-id" name="subject_id" placeholder="missoula:tournament-day:…" maxlength="224" required></div>
-            <div class="col-md-6"><label class="form-label" for="venue-code">Venue ID</label><input class="form-control" id="venue-code" name="venue_code" placeholder="missoula:venue:…" maxlength="224" required></div>
+            <div class="col-md-6">
+              <label class="form-label" for="venue-subject-id">Tournament day</label>
+              <select class="form-select" id="venue-subject-id" name="subject_id" required>
+                {% for item in context_entities.tournament_days %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="venue-code">Venue</label>
+              <select class="form-select" id="venue-code" name="venue_code" required>
+                {% for item in context_entities.venues %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
             <div class="col-12"><button class="btn btn-outline-primary shadow-touch-target" type="submit">Record venue</button></div>
           </form>
         </details>
@@ -246,8 +316,22 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="record_context_material">
             <input type="hidden" name="expected_context_token" value="{{ context_state_token }}">
-            <div class="col-md-6"><label class="form-label" for="material-id">Material ID</label><input class="form-control" id="material-id" name="material_id" placeholder="missoula:material:…" maxlength="224" required></div>
-            <div class="col-md-6"><label class="form-label" for="batch-id">Batch ID</label><input class="form-control" id="batch-id" name="batch_id" placeholder="missoula:batch:…" maxlength="224" required></div>
+            <div class="col-md-6">
+              <label class="form-label" for="material-id">Material</label>
+              <select class="form-select" id="material-id" name="material_id" required>
+                {% for item in context_entities.materials %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="batch-id">Batch</label>
+              <select class="form-select" id="batch-id" name="batch_id" required>
+                {% for item in context_entities.batches %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
             <div class="col-md-4"><label class="form-label" for="identity-source">Identity source</label><select class="form-select" id="identity-source" name="identity_source"><option value="scanned">Scanned</option><option value="operator_entered">Entered</option></select></div>
             <div class="col-md-4"><label class="form-label" for="quality-code">Quality</label><select class="form-select" id="quality-code" name="quality_code" required><option value="">Choose</option><option value="ungraded">Ungraded</option><option value="select">Select</option><option value="standard">Standard</option><option value="reject">Reject</option></select></div>
             <div class="col-md-4"><label class="form-label" for="moisture-percent">Moisture percent</label><input class="form-control" id="moisture-percent" name="moisture_percent" type="number" min="0" max="100" step="0.1" required></div>
@@ -261,7 +345,14 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="record_context_weather">
             <input type="hidden" name="expected_context_token" value="{{ context_state_token }}">
-            <div class="col-12"><label class="form-label" for="weather-subject-id">Time-window ID</label><input class="form-control" id="weather-subject-id" name="subject_id" placeholder="missoula:time-window:…" maxlength="224" required></div>
+            <div class="col-12">
+              <label class="form-label" for="weather-subject-id">Time window</label>
+              <select class="form-select" id="weather-subject-id" name="subject_id" required>
+                {% for item in context_entities.time_windows %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
             <div class="col-md-3"><label class="form-label" for="temperature-f">Temperature °F</label><input class="form-control" id="temperature-f" name="temperature_f" type="number" min="-80" max="150" step="0.1" required></div>
             <div class="col-md-3"><label class="form-label" for="humidity-percent">Humidity %</label><input class="form-control" id="humidity-percent" name="humidity_percent" type="number" min="0" max="100" step="0.1" required></div>
             <div class="col-md-3"><label class="form-label" for="wind-mph">Wind mph</label><input class="form-control" id="wind-mph" name="wind_mph" type="number" min="0" max="200" step="0.1" required></div>
@@ -276,8 +367,22 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="record_context_run_observation">
             <input type="hidden" name="expected_context_token" value="{{ context_state_token }}">
-            <div class="col-md-6"><label class="form-label" for="run-subject-id">Run ID</label><input class="form-control" id="run-subject-id" name="subject_id" placeholder="missoula:run:…" maxlength="224" required></div>
-            <div class="col-md-6"><label class="form-label" for="entrant-run-id">Entrant-run ID</label><input class="form-control" id="entrant-run-id" name="entrant_run_id" placeholder="missoula:entrant-run:…" maxlength="224" required></div>
+            <div class="col-md-6">
+              <label class="form-label" for="run-subject-id">Run</label>
+              <select class="form-select" id="run-subject-id" name="subject_id" required>
+                {% for item in context_entities.runs %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="entrant-run-id">Entrant run</label>
+              <select class="form-select" id="entrant-run-id" name="entrant_run_id" required>
+                {% for item in context_entities.entrant_runs %}
+                  <option value="{{ item.id }}">{{ item.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
             <div class="col-md-4"><label class="form-label" for="equipment-code">Equipment code</label><input class="form-control" id="equipment-code" name="equipment_code" maxlength="80" required></div>
             <div class="col-md-4"><label class="form-label" for="rest-minutes">Rest minutes</label><input class="form-control" id="rest-minutes" name="rest_minutes" type="number" min="0" max="10080" required></div>
             <div class="col-md-4"><label class="form-label" for="observation-code">Structured observation</label><select class="form-select" id="observation-code" name="observation_code" required><option value="rested">Rested</option><option value="typical">Typical</option><option value="fatigued">Fatigued</option></select></div>
@@ -326,4 +431,29 @@
     #shadow-sheet-main table { min-width: 760px; }
   }
 </style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-action="shadow-review-all"]');
+        if (!btn) return;
+        document.querySelectorAll('.shadow-review-check').forEach(function (cb) {
+            cb.checked = true;
+        });
+    });
+
+    var scopeIdSelect = document.getElementById('unknown-context-subject-id');
+    var scopeTypeSelect = document.getElementById('unknown-context-subject-type');
+    if (scopeIdSelect && scopeTypeSelect) {
+        scopeIdSelect.addEventListener('change', function () {
+            var opt = scopeIdSelect.options[scopeIdSelect.selectedIndex];
+            if (opt && opt.dataset && opt.dataset.subjectType) {
+                scopeTypeSelect.value = opt.dataset.subjectType;
+            }
+        });
+    }
+})();
+</script>
 {% endblock %}

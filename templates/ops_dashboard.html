@@ -100,7 +100,7 @@
                             Schedule Preflight: Clear
                         {% endif %}
                     </a>
-                    <button class="btn btn-outline-secondary btn-sm" onclick="location.reload()">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-reload>
                         <i class="bi bi-arrow-clockwise me-1"></i>Refresh Now
                     </button>
                     <a href="{{ url_for('scheduling.show_day', tournament_id=tournament.id) }}"
@@ -146,14 +146,10 @@
                                         {{ entry.created_at.strftime('%H:%M') if entry.created_at else '—' }}
                                     </td>
                                     <td>
-                                        {{ entry.entity_id or '—' }}
+                                        {{ entry.competitor_name }}
                                     </td>
                                     <td class="pe-3 text-muted">
-                                        {% if entry.actor_user_id %}
-                                            Judge #{{ entry.actor_user_id }}
-                                        {% else %}
-                                            —
-                                        {% endif %}
+                                        {{ entry.actor_name }}
                                     </td>
                                 </tr>
                                 {% endfor %}

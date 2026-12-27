@@ -43,7 +43,7 @@
                 <span class="brand-logo-wrap">
                     <img src="{{ url_for('static', filename='img/missoula-pro-am-logo.png') }}"
                          alt="Missoula Pro Am"
-                         onerror="this.style.opacity='0';">
+                         data-hide-on-error="opacity">
                 </span>
                 <span class="brand-title">
                     <strong>{{ NAV.brand }}</strong>
@@ -57,9 +57,10 @@
                 <span class="navbar-toggler-icon"></span>
             </button>
 
-            {% if tournament is defined and tournament and current_user.is_authenticated and current_user.is_judge %}
+            {% if tournament is defined and tournament and current_user.is_authenticated and current_user.can_access_ops_sidebar %}
             <!-- Mobile sidebar drawer toggle (improvement #9) -->
-            <button id="mobileNavToggle" type="button" aria-label="Open tournament operations" title="Tournament operations">
+            <button id="mobileNavToggle" type="button" aria-label="Open tournament operations"
+                    aria-expanded="false" aria-controls="appSidebar" title="Tournament operations">
                 <i class="bi bi-list-check"></i>
                 <span>Ops</span>
             </button>
@@ -81,7 +82,7 @@
                     </li>
                     {% endif %}
                 </ul>
-                {% if not (current_user.is_authenticated and current_user.is_judge) %}
+                {% if not (current_user.is_authenticated and current_user.can_access_ops_sidebar) %}
                 <span class="navbar-text me-2 d-none d-xl-inline">
                     <i class="bi bi-circle-fill me-1"
                        style="font-size:0.4rem;color:var(--sx-success);vertical-align:middle;"></i>
@@ -157,12 +158,12 @@
     <div class="position-fixed bottom-0 end-0 p-3 no-print" style="z-index:1100;" id="toastContainer">
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
-            <div class="toast align-items-center text-white border-0 {{ 'bg-success' if category == 'success' else 'bg-danger' if category == 'error' else 'bg-warning' }}"
+            <div class="toast align-items-center text-white border-0 {{ 'bg-success' if category == 'success' else 'bg-danger' if category == 'error' else 'bg-info' if category == 'info' else 'bg-warning' }}"
                  role="alert" aria-live="assertive" aria-atomic="true"
-                 style="background:{% if category == 'success' %}rgba(45,168,94,0.95){% elif category == 'error' %}rgba(232,53,53,0.95){% else %}rgba(232,144,18,0.95){% endif %} !important; backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,0.12) !important; border-radius:10px;">
+                 style="background:{% if category == 'success' %}rgba(45,168,94,0.95){% elif category == 'error' %}rgba(232,53,53,0.95){% elif category == 'info' %}rgba(59,142,232,0.95){% else %}rgba(232,144,18,0.95){% endif %} !important; backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,0.12) !important; border-radius:10px;">
                 <div class="d-flex">
                     <div class="toast-body">
-                        <i class="bi {{ 'bi-check-circle-fill' if category == 'success' else 'bi-x-circle-fill' if category == 'error' else 'bi-exclamation-triangle-fill' }} me-2"></i>
+                        <i class="bi {{ 'bi-check-circle-fill' if category == 'success' else 'bi-x-circle-fill' if category == 'error' else 'bi-info-circle-fill' if category == 'info' else 'bi-exclamation-triangle-fill' }} me-2"></i>
                         {{ message }}
                     </div>
                     <button type="button" class="btn-close btn-close-white me-2 m-auto"
@@ -175,7 +176,7 @@
 
     <!-- ── MAIN CONTENT ───────────────────────────────── -->
     <div class="d-flex" style="min-height: calc(100vh - 90px);">
-        {% if tournament is defined and tournament and current_user.is_authenticated and current_user.is_judge %}
+        {% if tournament is defined and tournament and current_user.is_authenticated and current_user.can_access_ops_sidebar %}
         {% include '_sidebar.html' %}
         {% endif %}
         <main id="main-content" class="flex-grow-1" style="min-width: 0; overflow-x: hidden;">
@@ -194,7 +195,7 @@
                     <img src="{{ url_for('static', filename='img/missoula-pro-am-logo.png') }}"
                          alt="Missoula Pro Am"
                          class="footer-proam-logo"
-                         onerror="this.style.display='none';">
+                         data-hide-on-error="display">
                     <div>
                         <div class="footer-event-name">Missoula Pro Am</div>
                         <div class="footer-tagline">International Timbersports Competition</div>
@@ -218,7 +219,7 @@
                         <img src="{{ url_for('static', filename='img/strathex-logo.png') }}"
                              alt="STRATHEX"
                              class="footer-strathex-logo"
-                             onerror="this.style.display='none';">
+                             data-hide-on-error="display">
                     </div>
                 </div>
 
@@ -298,6 +299,7 @@
         // Universal confirm modal — supports data-confirm, data-confirm-title, data-confirm-danger
         (function () {
             function showConfirmModal(msg, title, isDanger, onConfirm) {
+                var modalEl = document.getElementById('confirmModal');
                 document.getElementById('confirmModalBody').textContent = msg;
                 var titleEl   = document.getElementById('confirmModalTitleText');
                 var iconEl    = document.getElementById('confirmModalIcon');
@@ -315,44 +317,90 @@
                     iconEl.className = 'bi bi-exclamation-triangle me-2';
                     iconEl.style.color = 'var(--sx-amber)';
                     contentEl.style.borderColor = '';
-                    confirmBtn.className = 'btn btn-danger btn-sm';
+                    confirmBtn.className = 'btn btn-warning btn-sm';
                 }
 
                 var btn = document.getElementById('confirmModalBtn');
                 var newBtn = btn.cloneNode(true);
                 btn.parentNode.replaceChild(newBtn, btn);
                 newBtn.addEventListener('click', function () {
-                    bootstrap.Modal.getInstance(document.getElementById('confirmModal')).hide();
+                    var inst = bootstrap.Modal.getInstance(modalEl);
+                    if (inst) inst.hide();
                     onConfirm();
                 });
-                new bootstrap.Modal(document.getElementById('confirmModal')).show();
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+
+            function submitWithRequestSubmit(form, submitter) {
+                if (typeof form.reportValidity === 'function' && !form.reportValidity()) {
+                    return;
+                }
+                form.dataset.confirmBypass = '1';
+                if (typeof form.requestSubmit === 'function') {
+                    submitter ? form.requestSubmit(submitter) : form.requestSubmit();
+                } else {
+                    if (submitter && submitter.name && !form.querySelector('input[type="hidden"][data-submitter-mirror="1"]')) {
+                        var mirror = document.createElement('input');
+                        mirror.type = 'hidden';
+                        mirror.name = submitter.name;
+                        mirror.value = submitter.value || '';
+                        mirror.setAttribute('data-submitter-mirror', '1');
+                        form.appendChild(mirror);
+                    }
+                    form.submit();
+                }
+                setTimeout(function () { delete form.dataset.confirmBypass; }, 0);
             }
 
             // Form-level data-confirm
             document.addEventListener('submit', function (e) {
                 var form = e.target;
+                if (!form || form.tagName !== 'FORM') return;
+                if (form.dataset.confirmBypass === '1') {
+                    delete form.dataset.confirmBypass;
+                    return;
+                }
                 var msg = form.getAttribute('data-confirm');
                 if (!msg) return;
                 e.preventDefault();
-                var title   = form.getAttribute('data-confirm-title') || 'Confirm Action';
-                var isDanger = form.hasAttribute('data-confirm-danger');
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                var submitter = e.submitter || form._clickedBtn || null;
+                var title     = form.getAttribute('data-confirm-title') || 'Confirm Action';
+                var isDanger  = form.hasAttribute('data-confirm-danger');
                 showConfirmModal(msg, title, isDanger, function () {
-                    form.removeAttribute('data-confirm');
-                    form.submit();
+                    submitWithRequestSubmit(form, submitter);
                 });
             });
 
-            // Button-level data-confirm (for multi-submit forms)
+            // Button/link-level data-confirm (including implicit-submit <button> without type)
             document.addEventListener('click', function (e) {
-                var btn = e.target.closest('button[type="submit"][data-confirm]');
+                var btn = e.target.closest('button[type="submit"][data-confirm], button:not([type])[data-confirm], input[type="submit"][data-confirm], a[data-confirm]');
                 if (!btn) return;
+                if (btn.dataset.confirmBypass === '1') {
+                    delete btn.dataset.confirmBypass;
+                    return;
+                }
                 e.preventDefault();
-                var msg     = btn.getAttribute('data-confirm');
-                var title   = btn.getAttribute('data-confirm-title') || 'Confirm Action';
+                e.stopPropagation();
+                var msg      = btn.getAttribute('data-confirm');
+                var title    = btn.getAttribute('data-confirm-title') || 'Confirm Action';
                 var isDanger = btn.hasAttribute('data-confirm-danger');
                 showConfirmModal(msg, title, isDanger, function () {
-                    btn.removeAttribute('data-confirm');
-                    btn.click();
+                    if (btn.tagName === 'A' && btn.href) {
+                        window.location.assign(btn.href);
+                        return;
+                    }
+                    var form = btn.form || btn.closest('form');
+                    if (form) {
+                        btn.dataset.confirmBypass = '1';
+                        submitWithRequestSubmit(form, btn);
+                        setTimeout(function () { delete btn.dataset.confirmBypass; }, 0);
+                    } else {
+                        btn.dataset.confirmBypass = '1';
+                        btn.click();
+                        setTimeout(function () { delete btn.dataset.confirmBypass; }, 0);
+                    }
                 });
             });
         }());
@@ -450,9 +498,11 @@
     window.addEventListener('pageshow', lockPreviousAccountPage);
     window.addEventListener('storage', lockPreviousAccountPage);
     </script>
+    <!-- Onboarding guide engine (must load synchronously before extra_js inline callers) -->
+    <script src="{{ url_for('static', filename='js/onboarding.js') }}"></script>
     {% block extra_js %}{% endblock %}
 
-    <!-- Mobile sidebar drawer JS + swipe-to-close (items 9, 23) -->
+    <!-- Mobile sidebar drawer JS + swipe-to-close + ARIA focus management (items 9, 23) -->
     <script>
     (function () {
         var sidebar  = document.getElementById('appSidebar');
@@ -460,24 +510,62 @@
         var backdrop = document.getElementById('mobileNavBackdrop');
         if (!sidebar || !toggle || !backdrop) return;
 
+        function getFocusable() {
+            return Array.prototype.slice.call(
+                sidebar.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')
+            ).filter(function (el) {
+                return el.offsetParent !== null;
+            });
+        }
+
         function openDrawer() {
             sidebar.classList.add('mobile-open');
+            sidebar.setAttribute('aria-hidden', 'false');
             backdrop.classList.add('active');
             document.body.style.overflow = 'hidden';
-            toggle.setAttribute('aria-label', 'Close navigation menu');
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.setAttribute('aria-label', 'Close tournament operations');
+            var focusables = getFocusable();
+            if (focusables.length > 0) {
+                focusables[0].focus();
+            }
         }
         function closeDrawer() {
+            var wasOpen = sidebar.classList.contains('mobile-open');
             sidebar.classList.remove('mobile-open');
+            sidebar.removeAttribute('aria-hidden');
             backdrop.classList.remove('active');
             document.body.style.overflow = '';
-            toggle.setAttribute('aria-label', 'Open navigation menu');
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Open tournament operations');
+            if (wasOpen) {
+                toggle.focus();
+            }
         }
         toggle.addEventListener('click', function () {
             sidebar.classList.contains('mobile-open') ? closeDrawer() : openDrawer();
         });
         backdrop.addEventListener('click', closeDrawer);
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && sidebar.classList.contains('mobile-open')) closeDrawer();
+            if (!sidebar.classList.contains('mobile-open')) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeDrawer();
+                return;
+            }
+            if (e.key === 'Tab') {
+                var focusables = getFocusable();
+                if (focusables.length === 0) return;
+                var first = focusables[0];
+                var last = focusables[focusables.length - 1];
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
         });
 
         // Swipe-left-on-sidebar to close (item 23)
@@ -499,8 +587,6 @@
 
     <!-- #24 Service worker + offline score queue -->
     <script src="{{ url_for('static', filename='offline_queue.js') }}" defer></script>
-    <!-- Onboarding guide engine -->
-    <script src="{{ url_for('static', filename='js/onboarding.js') }}" defer></script>
     <!-- SECURITY FIX (CSO #7): global event delegation that replaces inline
          onclick/onsubmit handlers; required for nonce-based CSP without
          'unsafe-inline'. -->

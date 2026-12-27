@@ -616,7 +616,8 @@ class TestContextProcessor:
         [
             (None, 0, 0),
             ('viewer_user', 0, 0),
-            ('scorer_user', 0, 0),
+            ('registrar_user', 0, 0),
+            ('scorer_user', 1, 7),
             ('judge_user', 1, 7),
             ('admin_user', 1, 7),
         ],

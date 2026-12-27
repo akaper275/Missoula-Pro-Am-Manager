@@ -18,8 +18,8 @@
     select.form-select { min-height: 48px; }
     .sticky-save {
         position: sticky; bottom: 0;
-        background: #fff; padding-top: 0.75rem;
-        border-top: 1px solid #dee2e6; z-index: 10;
+        background: var(--sx-surface); padding-top: 0.75rem;
+        border-top: 1px solid var(--sx-border); z-index: 10;
     }
 }
 
@@ -39,23 +39,23 @@
 .comp-headshot {
     width: 36px; height: 36px;
     object-fit: cover; border-radius: 50%;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--sx-border-bright);
 }
 .comp-headshot-placeholder {
     width: 36px; height: 36px; border-radius: 50%;
-    background: #e9ecef; display: inline-flex;
+    background: var(--sx-surface-3); display: inline-flex;
     align-items: center; justify-content: center;
-    font-size: 1rem; color: #6c757d;
-    border: 1px solid #dee2e6;
+    font-size: 1rem; color: var(--sx-text-2);
+    border: 1px solid var(--sx-border-bright);
 }
 
 /* ── Run-2 context chip ──────────────────────────────────────────────────── */
 .run1-chip {
-    font-size: 0.75rem; color: #6c757d;
-    background: #f8f9fa; border-radius: 4px;
+    font-size: 0.75rem; color: var(--sx-text-2);
+    background: var(--sx-surface-3); border-radius: 4px;
     padding: 2px 6px; white-space: nowrap;
 }
-.run1-chip.is-best { color: #198754; font-weight: 600; }
+.run1-chip.is-best { color: var(--sx-success); font-weight: 600; }
 
 /* ── Numpad overlay ──────────────────────────────────────────────────────── */
 #numpadOverlay {
@@ -128,6 +128,31 @@
   </div>
 </div>
 
+{# ── T1/T2 discrepancy confirmation modal ─────────────────────────────────── #}
+<div class="modal fade" id="discrepancyModal" tabindex="-1" aria-labelledby="discrepancyModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-warning">
+      <div class="modal-header bg-warning text-dark">
+        <h5 class="modal-title" id="discrepancyModalLabel">
+          <i class="bi bi-stopwatch me-2"></i>Timer Discrepancy Check
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-2">T1 and T2 differ by more than <strong>0.50</strong> for:</p>
+        <ul id="discrepancyList" class="mb-2"></ul>
+        <p class="text-muted small mb-0">Verify the stopwatch readings or confirm to save the average anyway.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" id="discrepancyCancelBtn" data-bs-dismiss="modal">Review Values</button>
+        <button type="button" class="btn btn-warning" id="discrepancyConfirmBtn">
+          <i class="bi bi-check-circle me-1"></i>Confirm &amp; Save
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="container py-4">
   <div class="row justify-content-center">
     <div class="col-lg-9">
@@ -181,6 +206,9 @@
           </div>
         </div>
         <div class="card-body">
+
+          {# ── Non-HTTPS LAN context warning ─────────────────────────────── #}
+          <div id="insecureContextBanner" class="alert alert-warning mb-3 d-none" role="status"></div>
 
           {# ── Status / offline box ──────────────────────────────────────── #}
           <div id="offlineStatusBox" class="alert alert-secondary mb-3 d-none"></div>
@@ -250,13 +278,14 @@
             <input type="hidden" name="payload_sha256" value="">
             <input type="hidden" name="replay_token" value="">
 
-            {% if event.is_handicap and event.handicap_authority_mode == 'official' and event.scoring_type == 'time' %}
+            {% set show_handicap_cols = event.is_handicap and event.handicap_authority_mode == 'official' and event.scoring_type == 'time' %}
+            {% if show_handicap_cols %}
             <p class="text-muted small">Enter raw cutting duration on T1/T2, measured from each competitor's own start.
               Ranking adds the reviewed start mark to obtain completion on the common count.</p>
             {% endif %}
             <div class="table-responsive">
             <table class="table align-middle">
-              <thead class="table-light">
+              <thead class="table-proam">
                 <tr>
                   <th style="width:44px"></th>{# headshot #}
                   <th>Stand</th>
@@ -283,13 +312,21 @@
                   {% else %}
                     <th>Result</th>
                   {% endif %}
+                  {% if show_handicap_cols %}
+                    <th>Start Mark</th>
+                    <th>Est. Completion</th>
+                  {% endif %}
                   <th>Status</th>
                   <th></th>{# quick buttons #}
                 </tr>
               </thead>
               <tbody id="competitorRows">
                 {% for comp in competitors %}
-                <tr class="comp-row" data-comp-id="{{ comp.id }}">
+                <tr class="comp-row"
+                    data-comp-id="{{ comp.id }}"
+                    data-comp-name="{{ comp.name }}"
+                    data-stand="{{ comp.stand or '—' }}"
+                    data-start-mark="{{ '%.2f'|format(comp.handicap_factor or 0.0) }}">
 
                   {# headshot #}
                   <td>
@@ -321,7 +358,7 @@
                              step="1" min="0" inputmode="decimal"
                              placeholder="hits"
                              value="{{ comp.existing_run1 | int if comp.existing_run1 is not none else '' }}"
-                             data-comp="{{ comp.id }}" data-throw="1">
+                             data-comp="{{ comp.id }}" data-throw="1" data-field-label="Throw 1">
                     </td>
                     {# Throw 2 #}
                     <td>
@@ -330,7 +367,7 @@
                              step="1" min="0" inputmode="decimal"
                              placeholder="hits"
                              value="{{ comp.existing_run2 | int if comp.existing_run2 is not none else '' }}"
-                             data-comp="{{ comp.id }}" data-throw="2">
+                             data-comp="{{ comp.id }}" data-throw="2" data-field-label="Throw 2">
                     </td>
                     {# Throw 3 #}
                     <td>
@@ -339,7 +376,7 @@
                              step="1" min="0" inputmode="decimal"
                              placeholder="hits"
                              value="{{ comp.existing_run3 | int if comp.existing_run3 is not none else '' }}"
-                             data-comp="{{ comp.id }}" data-throw="3">
+                             data-comp="{{ comp.id }}" data-throw="3" data-field-label="Throw 3">
                     </td>
                     {# live running total #}
                     <td>
@@ -374,7 +411,7 @@
                                step="0.01" min="0" max="999.99" inputmode="decimal"
                                placeholder="{% if event.scoring_type == 'time' %}sec{% elif event.scoring_type == 'distance' %}ft{% endif %}"
                                value="{{ '%.2f'|format(existing_t1) if existing_t1 is not none else '' }}"
-                               data-comp="{{ comp.id }}">
+                               data-comp="{{ comp.id }}" data-field-label="Run {{ heat.run_number }} T1">
                       </div>
                     </td>
                     {# T2 input #}
@@ -386,7 +423,7 @@
                                step="0.01" min="0" max="999.99" inputmode="decimal"
                                placeholder="{% if event.scoring_type == 'time' %}sec{% elif event.scoring_type == 'distance' %}ft{% endif %}"
                                value="{{ '%.2f'|format(existing_t2) if existing_t2 is not none else '' }}"
-                               data-comp="{{ comp.id }}">
+                               data-comp="{{ comp.id }}" data-field-label="Run {{ heat.run_number }} T2">
                       </div>
                     </td>
                     {# Live average display #}
@@ -399,6 +436,8 @@
                           —
                         {% endif %}
                       </span>
+                      <span class="badge bg-warning text-dark ms-1 dual-timer-diff d-none" id="diff_{{ comp.id }}"
+                            title="T1 and T2 differ by more than 0.50"></span>
                     </td>
 
                   {% elif event.is_hard_hit %}
@@ -409,7 +448,7 @@
                              step="1" min="0" inputmode="numeric"
                              placeholder="hits"
                              value="{{ comp.existing_result | int if comp.existing_result is not none else '' }}"
-                             data-comp="{{ comp.id }}">
+                             data-comp="{{ comp.id }}" data-field-label="Hits">
                     </td>
                     {# tiebreak time input #}
                     <td>
@@ -418,7 +457,8 @@
                                name="tiebreak_{{ comp.id }}"
                                step="0.01" min="0" inputmode="decimal"
                                placeholder="secs"
-                               value="{{ '%.2f'|format(comp.existing_tiebreak) if comp.existing_tiebreak is not none else '' }}">
+                               value="{{ '%.2f'|format(comp.existing_tiebreak) if comp.existing_tiebreak is not none else '' }}"
+                               data-field-label="Time (s)">
                         <span class="input-group-text">s</span>
                       </div>
                     </td>
@@ -437,7 +477,7 @@
                                step="0.01" min="0" max="999.99" inputmode="decimal"
                                placeholder="{% if event.scoring_type == 'time' %}sec{% else %}ft{% endif %}"
                                value="{{ '%.2f'|format(comp.existing_t1_run1) if comp.existing_t1_run1 is not none else '' }}"
-                               data-comp="{{ comp.id }}">
+                               data-comp="{{ comp.id }}" data-field-label="T1">
                       </div>
                     </td>
                     <td>
@@ -446,9 +486,9 @@
                         <input type="number" class="form-control result-input dual-timer-t2"
                                name="t2_run1_{{ comp.id }}"
                                step="0.01" min="0" max="999.99" inputmode="decimal"
-                               placeholder="{% if event.scoring_type == 'time' %}sec{% else %}ft{% endif %}"
+                               placeholder="{% if event.scoring_type == 'time' %}sec{% elif event.scoring_type == 'distance' %}ft{% endif %}"
                                value="{{ '%.2f'|format(comp.existing_t2_run1) if comp.existing_t2_run1 is not none else '' }}"
-                               data-comp="{{ comp.id }}">
+                               data-comp="{{ comp.id }}" data-field-label="T2">
                       </div>
                     </td>
                     <td>
@@ -460,6 +500,8 @@
                           —
                         {% endif %}
                       </span>
+                      <span class="badge bg-warning text-dark ms-1 dual-timer-diff d-none" id="diff_{{ comp.id }}"
+                            title="T1 and T2 differ by more than 0.50"></span>
                     </td>
 
                   {% else %}
@@ -476,9 +518,30 @@
                                step="0.01" min="0" inputmode="decimal"
                                placeholder="score"
                                value="{{ comp.existing_result if comp.existing_result is not none else '' }}"
-                               data-comp="{{ comp.id }}">
+                               data-comp="{{ comp.id }}" data-field-label="Score">
                         <span class="input-group-text">pts</span>
                       </div>
+                    </td>
+                  {% endif %}
+
+                  {% if show_handicap_cols %}
+                    <td>
+                      {% if (comp.handicap_factor or 0) > 0 %}
+                        <span class="badge bg-info text-dark">+{{ '%.2f'|format(comp.handicap_factor) }}s</span>
+                      {% else %}
+                        <span class="badge bg-secondary">Scratch (0.00s)</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% set existing_t1_h = comp.existing_t1_run2 if (event.requires_dual_runs and heat.run_number == 2) else comp.existing_t1_run1 %}
+                      {% set existing_t2_h = comp.existing_t2_run2 if (event.requires_dual_runs and heat.run_number == 2) else comp.existing_t2_run1 %}
+                      <span class="badge bg-secondary handicap-completion" id="comp_est_{{ comp.id }}">
+                        {% if existing_t1_h is not none and existing_t2_h is not none %}
+                          {{ '%.2f'|format(((existing_t1_h + existing_t2_h) / 2) + (comp.handicap_factor or 0)) }}s
+                        {% else %}
+                          —
+                        {% endif %}
+                      </span>
                     </td>
                   {% endif %}
 
@@ -581,7 +644,6 @@ document.addEventListener('DOMContentLoaded', function () {
     /* ── Constants from server ───────────────────────────────────────────── */
     const postUrl          = {{ url_for('scoring.enter_heat_results', tournament_id=tournament.id, heat_id=heat.id)|tojson }};
     const redirectUrl      = {{ url_for('scoring.event_results', tournament_id=tournament.id, event_id=event.id)|tojson }};
-    const undoUrl          = {{ url_for('scoring.undo_heat_save', tournament_id=tournament.id, heat_id=heat.id)|tojson }};
     const heatId           = {{ heat.id }};
     const eventId          = {{ event.id }};
     const scoringOrder     = {{ event.scoring_order|tojson }};
@@ -596,8 +658,66 @@ document.addEventListener('DOMContentLoaded', function () {
         {% endfor %}
     };
     const offlineContext   = window.ProAmOfflineContext;
+    const T1_T2_DISCREPANCY_THRESHOLD = 0.50;
+    let isDirty = false;
+    let isNavigatingAfterSave = false;
 
-    if (lockBlocked) return; // read-only, no JS wiring needed
+    /* ── Non-HTTPS LAN warning ───────────────────────────────────────────── */
+    const insecureBanner = document.getElementById('insecureContextBanner');
+    if (insecureBanner && window.isSecureContext === false) {
+        insecureBanner.innerHTML = '<i class="bi bi-shield-exclamation me-1"></i> Non-HTTPS LAN connection detected: offline page caching (Service Worker) is unavailable, but score queuing still saves locally to this browser.';
+        insecureBanner.classList.remove('d-none');
+    }
+
+    /* ── Undo toast from ?undo_heat=<id> (runs even if next heat is locked) ─ */
+    (function initUndoToastFromQuery() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const undoHeatId = urlParams.get('undo_heat');
+        if (!undoHeatId) return;
+        const undoTargetUrl = `/scoring/{{ tournament.id }}/heat/${encodeURIComponent(undoHeatId)}/undo`;
+        const undoEnterUrl = `/scoring/{{ tournament.id }}/heat/${encodeURIComponent(undoHeatId)}/enter`;
+        const csrfEl = document.querySelector('[name=csrf_token]');
+        const csrfVal = csrfEl ? csrfEl.value : '';
+        const toast = document.createElement('div');
+        toast.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;max-width:340px;';
+        toast.innerHTML = `
+            <div class="toast show align-items-center text-bg-success border-0 shadow" role="alert">
+                <div class="d-flex">
+                    <div class="toast-body">
+                        <i class="bi bi-check-circle"></i> Heat saved.
+                        <button type="button" class="btn btn-sm btn-outline-light ms-2 py-0 px-2" id="undoBtn">Undo</button>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                </div>
+            </div>`;
+        document.body.appendChild(toast);
+        const ub = toast.querySelector('#undoBtn');
+        ub.addEventListener('click', async () => {
+            toast.remove();
+            const fd = new FormData();
+            fd.append('csrf_token', csrfVal);
+            fd.append('event_id', eventId);
+            const r = await fetch(undoTargetUrl, {
+                method: 'POST',
+                body: fd,
+                headers: {'X-Requested-With': 'XMLHttpRequest'},
+                credentials: 'same-origin'
+            });
+            const d = await r.json().catch(() => ({}));
+            if (d.ok) {
+                isNavigatingAfterSave = true;
+                isDirty = false;
+                window.location.href = undoEnterUrl;
+            } else {
+                alert(d.message || 'Undo failed.');
+            }
+        });
+        toast.querySelectorAll('[data-bs-dismiss="toast"]').forEach(b => b.addEventListener('click', () => toast.remove()));
+        setTimeout(() => { if (document.body.contains(toast)) toast.remove(); }, 30000);
+        history.replaceState(null, '', window.location.pathname);
+    })();
+
+    if (lockBlocked) return; // read-only, no entry JS wiring needed
 
     /* ── Fetch replay authority for a future CSRF-expired queue sync ─────── */
     (async function () {
@@ -713,14 +833,14 @@ document.addEventListener('DOMContentLoaded', function () {
         btn.addEventListener('click', () => {
             const cid = btn.dataset.comp;
             const sel = form.querySelector(`select[name="status_${cid}"]`);
-            if (sel) { sel.value = 'dnf'; sel.dispatchEvent(new Event('change')); }
+            if (sel) { sel.value = 'dnf'; sel.dispatchEvent(new Event('change', {bubbles: true})); }
         });
     });
     document.querySelectorAll('.quick-scratch').forEach(btn => {
         btn.addEventListener('click', () => {
             const cid = btn.dataset.comp;
             const sel = form.querySelector(`select[name="status_${cid}"]`);
-            if (sel) { sel.value = 'scratched'; sel.dispatchEvent(new Event('change')); }
+            if (sel) { sel.value = 'scratched'; sel.dispatchEvent(new Event('change', {bubbles: true})); }
         });
     });
 
@@ -728,7 +848,7 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('markAllCompleteBtn').addEventListener('click', () => {
         form.querySelectorAll('select[name^="status_"]').forEach(s => {
             s.value = 'completed';
-            s.dispatchEvent(new Event('change'));
+            s.dispatchEvent(new Event('change', {bubbles: true}));
         });
     });
 
@@ -763,17 +883,49 @@ document.addEventListener('DOMContentLoaded', function () {
         if (isNaN(t1) || isNaN(t2)) return null;
         return (t1 + t2) / 2;
     }
+    function updateHandicapCompletions() {
+        document.querySelectorAll('.comp-row').forEach(row => {
+            const cid = row.dataset.compId;
+            const estBadge = document.getElementById('comp_est_' + cid);
+            if (!estBadge) return;
+            const avg = dualTimerAverage(cid);
+            if (avg === null) {
+                estBadge.textContent = '—';
+                return;
+            }
+            const startMark = parseFloat(row.dataset.startMark || '0') || 0;
+            estBadge.textContent = (avg + startMark).toFixed(2) + 's';
+        });
+    }
+
     function updateDualTimerAverages() {
         document.querySelectorAll('.dual-timer-avg').forEach(badge => {
             const cid = badge.id.replace('avg_', '');
+            const t1Input = document.querySelector(`input.dual-timer-t1[data-comp="${cid}"]`);
+            const t2Input = document.querySelector(`input.dual-timer-t2[data-comp="${cid}"]`);
+            const diffBadge = document.getElementById('diff_' + cid);
             const avg = dualTimerAverage(cid);
             if (avg === null) {
                 badge.textContent = '—';
+                if (diffBadge) { diffBadge.classList.add('d-none'); diffBadge.textContent = ''; }
+                if (t1Input) t1Input.classList.remove('border-warning');
+                if (t2Input) t2Input.classList.remove('border-warning');
             } else {
                 const unit = badge.dataset.unit || '';
                 badge.textContent = avg.toFixed(2) + unit;
+                const t1 = parseFloat(t1Input.value);
+                const t2 = parseFloat(t2Input.value);
+                const diff = Math.abs(t1 - t2);
+                const hasDiscrepancy = diff > T1_T2_DISCREPANCY_THRESHOLD;
+                if (diffBadge) {
+                    diffBadge.classList.toggle('d-none', !hasDiscrepancy);
+                    diffBadge.textContent = hasDiscrepancy ? ('Δ ' + diff.toFixed(2)) : '';
+                }
+                if (t1Input) t1Input.classList.toggle('border-warning', hasDiscrepancy);
+                if (t2Input) t2Input.classList.toggle('border-warning', hasDiscrepancy);
             }
         });
+        updateHandicapCompletions();
     }
 
     /* ── Inline tie indicator ────────────────────────────────────────────── */
@@ -832,6 +984,8 @@ document.addEventListener('DOMContentLoaded', function () {
             updateTripleTotals();
         });
     });
+    form.addEventListener('input', () => { isDirty = true; });
+    form.addEventListener('change', () => { isDirty = true; });
     updateDualTimerAverages();
     updateTies();
     updateTripleTotals();
@@ -847,16 +1001,6 @@ document.addEventListener('DOMContentLoaded', function () {
             inputs[idx + 1].focus();
         }
     });
-
-    /* ── Swipe between heats ─────────────────────────────────────────────── */
-    {% if next_heat_url %}
-    let touchStartX = 0;
-    document.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; }, {passive: true});
-    document.addEventListener('touchend', e => {
-        const dx = e.changedTouches[0].clientX - touchStartX;
-        if (dx < -80) window.location.href = {{ next_heat_url|tojson }};  // swipe left = next heat
-    }, {passive: true});
-    {% endif %}
 
     /* ── Numpad overlay ──────────────────────────────────────────────────── */
     let numpadTarget = null;
@@ -881,7 +1025,11 @@ document.addEventListener('DOMContentLoaded', function () {
         numpadTarget = input;
         numpadBuffer = input.value || '';
         npDisplay.textContent = numpadBuffer || '—';
-        npLabel.textContent = input.placeholder || 'Enter value';
+        const row = input.closest('.comp-row');
+        const stand = row ? (row.dataset.stand || '—') : '—';
+        const compName = row ? (row.dataset.compName || '') : '';
+        const fieldLabel = input.dataset.fieldLabel || input.placeholder || 'Enter value';
+        npLabel.textContent = compName ? `Stand ${stand} — ${compName} — ${fieldLabel}` : fieldLabel;
         overlay.classList.add('open');
     }
     function closeNumpad() {
@@ -952,6 +1100,7 @@ document.addEventListener('DOMContentLoaded', function () {
     /* ── Form submit ─────────────────────────────────────────────────────── */
     let nextHeatOverride = null;
     let savingState = false;
+    let confirmedDiscrepancySignature = null;
 
     function setSaving(on) {
         savingState = on;
@@ -959,14 +1108,46 @@ document.addEventListener('DOMContentLoaded', function () {
         if (syncBtn)  syncBtn.disabled = on;
     }
 
+    if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+            nextHeatOverride = null;
+        });
+    }
     if (saveNextBtn) {
         saveNextBtn.addEventListener('click', () => {
             nextHeatOverride = saveNextBtn.dataset.nextUrl;
         });
     }
 
-    form.addEventListener('submit', async function (e) {
-        e.preventDefault();
+    function collectDiscrepancies() {
+        const items = [];
+        document.querySelectorAll('.comp-row').forEach(row => {
+            const cid = row.dataset.compId;
+            const statusSel = form.querySelector(`select[name="status_${cid}"]`);
+            if (statusSel && (statusSel.value === 'dnf' || statusSel.value === 'dq' || statusSel.value === 'scratched')) {
+                return;
+            }
+            const t1Input = row.querySelector(`input.dual-timer-t1[data-comp="${cid}"]`);
+            const t2Input = row.querySelector(`input.dual-timer-t2[data-comp="${cid}"]`);
+            if (!t1Input || !t2Input) return;
+            const t1 = parseFloat(t1Input.value);
+            const t2 = parseFloat(t2Input.value);
+            if (isNaN(t1) || isNaN(t2)) return;
+            const diff = Math.abs(t1 - t2);
+            if (diff > T1_T2_DISCREPANCY_THRESHOLD) {
+                items.push({
+                    cid,
+                    name: row.dataset.compName || competitorNames[cid] || `#${cid}`,
+                    t1: t1.toFixed(2),
+                    t2: t2.toFixed(2),
+                    diff: diff.toFixed(2)
+                });
+            }
+        });
+        return items;
+    }
+
+    async function performHeatSave() {
         if (savingState) return;
         const autoAdvance = autoAdvTgl?.checked && saveNextBtn;
         let entry = {
@@ -976,6 +1157,7 @@ document.addEventListener('DOMContentLoaded', function () {
             queued_at: new Date().toISOString(), payload: buildSnapshot()
         };
 
+        let persistedLocally = false;
         setSaving(true);
         try {
             entry = await window.ProAmOfflineQueue.prepareEntry(entry, offlineContext);
@@ -983,73 +1165,97 @@ document.addEventListener('DOMContentLoaded', function () {
             form.querySelector('[name="queued_at"]').value = entry.queued_at;
             form.querySelector('[name="payload_sha256"]').value = entry.payload_sha256;
             await window.ProAmOfflineQueue.upsert(entry);
+            persistedLocally = true;
+            isDirty = false;
             const res = await postEntry(entry);
-            // Show undo toast
-            showUndoToast(res.undo_heat_id, res.redirect_url || redirectUrl);
-            const dest = nextHeatOverride || (autoAdvance ? saveNextBtn.dataset.nextUrl : null) || res.redirect_url || redirectUrl;
+            let dest = nextHeatOverride || (autoAdvance ? saveNextBtn.dataset.nextUrl : null) || res.redirect_url || redirectUrl;
             nextHeatOverride = null;
-            if (!res.undo_heat_id) {
-                window.location.href = dest;
-            } else {
-                // Redirect after undo window (30 s) if not undone
-                setTimeout(() => { if (!undone) window.location.href = dest; }, 30500);
+            if (res.undo_heat_id) {
+                const sep = dest.includes('?') ? '&' : '?';
+                dest = `${dest}${sep}undo_heat=${encodeURIComponent(res.undo_heat_id)}`;
             }
+            isNavigatingAfterSave = true;
+            isDirty = false;
+            window.location.href = dest;
         } catch (err) {
+            nextHeatOverride = null;
             if (err.httpStatus === 409) {
-                // Show conflict modal with server message and reload link (#17)
-                const msg = err.serverMessage || 'These scores were updated by another judge while you were entering. Please reload before saving again.';
+                const msg = err.message || 'These scores were updated by another judge while you were entering. Please reload before saving again.';
                 const modal = document.getElementById('conflictModal');
-                if (modal) {
+                if (modal && window.bootstrap && window.bootstrap.Modal) {
                     document.getElementById('conflictModalMessage').textContent = msg;
-                    document.getElementById('conflictReloadBtn').href = postUrl.replace('/enter', '/enter');
+                    document.getElementById('conflictReloadBtn').href = postUrl;
                     new bootstrap.Modal(modal).show();
                 } else {
                     setStatus('<i class="bi bi-exclamation-circle"></i> ' + msg, 'alert-danger');
                 }
             } else if (err.code === 'session_required' || err.code === 'authorization_denied') {
                 setStatus('<i class="bi bi-person-lock"></i> Score retained. Sign in as the original issuer before syncing.', 'alert-warning');
-            } else {
+            } else if (persistedLocally) {
                 setStatus('<i class="bi bi-cloud-slash"></i> Saved locally — will sync when online.', 'alert-warning');
                 refreshBanner();
+            } else {
+                setStatus('<i class="bi bi-exclamation-octagon-fill"></i> Save failed — scores were NOT saved locally or on the server. Keep this page open and retry or record on paper.', 'alert-danger');
             }
         } finally {
             setSaving(false);
         }
-    });
-
-    /* ── Undo toast ──────────────────────────────────────────────────────── */
-    let undone = false;
-    function showUndoToast(heatIdUndo, dest) {
-        if (!heatIdUndo) return;
-        const toast = document.createElement('div');
-        toast.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;max-width:320px;';
-        toast.innerHTML = `
-            <div class="toast show align-items-center text-bg-success border-0 shadow" role="alert">
-                <div class="d-flex">
-                    <div class="toast-body">
-                        <i class="bi bi-check-circle"></i> Heat saved.
-                        <button class="btn btn-sm btn-outline-light ms-2 py-0 px-2" id="undoBtn">Undo</button>
-                    </div>
-                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
-                </div>
-            </div>`;
-        document.body.appendChild(toast);
-        const ub = toast.querySelector('#undoBtn');
-        ub.addEventListener('click', async () => {
-            undone = true;
-            toast.remove();
-            const fd = new FormData();
-            fd.append('csrf_token', document.querySelector('[name=csrf_token]').value);
-            fd.append('event_id', eventId);
-            const r = await fetch(undoUrl, {method:'POST', body:fd, headers:{'X-Requested-With':'XMLHttpRequest'}, credentials:'same-origin'});
-            const d = await r.json().catch(() => ({}));
-            if (d.ok) window.location.href = postUrl;
-            else alert(d.message || 'Undo failed.');
-        });
-        const closeBtns = toast.querySelectorAll('[data-bs-dismiss="toast"]');
-        closeBtns.forEach(b => b.addEventListener('click', () => { toast.remove(); window.location.href = dest; }));
-        setTimeout(() => { if (document.body.contains(toast)) { toast.remove(); window.location.href = dest; } }, 30000);
     }
+
+    const discrepancyModalEl = document.getElementById('discrepancyModal');
+    let discrepancyConfirmedInModal = false;
+    let pendingDiscrepancySig = null;
+    if (discrepancyModalEl) {
+        const confirmBtn = document.getElementById('discrepancyConfirmBtn');
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', () => {
+                discrepancyConfirmedInModal = true;
+                confirmedDiscrepancySignature = pendingDiscrepancySig;
+                const inst = window.bootstrap && window.bootstrap.Modal ? bootstrap.Modal.getInstance(discrepancyModalEl) : null;
+                if (inst) inst.hide();
+                performHeatSave();
+            });
+        }
+        discrepancyModalEl.addEventListener('hidden.bs.modal', () => {
+            if (!discrepancyConfirmedInModal) {
+                nextHeatOverride = null;
+            }
+            discrepancyConfirmedInModal = false;
+        });
+    }
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (savingState) return;
+        const discrepancies = collectDiscrepancies();
+        if (discrepancies.length) {
+            const sig = discrepancies.map(d => `${d.cid}:${d.t1}:${d.t2}`).join('|');
+            if (sig !== confirmedDiscrepancySignature) {
+                if (discrepancyModalEl && window.bootstrap && window.bootstrap.Modal) {
+                    const listEl = document.getElementById('discrepancyList');
+                    if (listEl) {
+                        listEl.innerHTML = '';
+                        discrepancies.forEach(d => {
+                            const li = document.createElement('li');
+                            li.textContent = `${d.name}: T1 ${d.t1} vs T2 ${d.t2} (Δ ${d.diff})`;
+                            listEl.appendChild(li);
+                        });
+                    }
+                    pendingDiscrepancySig = sig;
+                    discrepancyConfirmedInModal = false;
+                    new bootstrap.Modal(discrepancyModalEl).show();
+                    return;
+                }
+                const summary = discrepancies.map(d => `${d.name}: T1 ${d.t1} vs T2 ${d.t2} (Δ ${d.diff})`).join('\n');
+                if (!window.confirm(`T1 and T2 differ by more than ${T1_T2_DISCREPANCY_THRESHOLD.toFixed(2)}:\n${summary}\n\nSave anyway?`)) {
+                    nextHeatOverride = null;
+                    return;
+                }
+                confirmedDiscrepancySignature = sig;
+            }
+        }
+        await performHeatSave();
+    });
 
     /* ── Prefill from offline queue ──────────────────────────────────────── */
     function prefillFromQueue() {
@@ -1059,7 +1265,10 @@ document.addEventListener('DOMContentLoaded', function () {
             const f = form.querySelector(`[name="${name}"]`);
             if (f) f.value = pending.payload[name];
         });
-        updateTies(); updateTripleTotals();
+        updateDualTimerAverages();
+        updateTies();
+        updateTripleTotals();
+        form.querySelectorAll('select.status-select').forEach(syncReasonVisibility);
     }
 
     /* ── Sync button ─────────────────────────────────────────────────────── */
@@ -1083,11 +1292,18 @@ document.addEventListener('DOMContentLoaded', function () {
     if (navigator.onLine) syncPending();
     autoFocus();
 
-    /* ── Release lock on page unload ─────────────────────────────────────── */
-    window.addEventListener('beforeunload', () => {
+    /* ── Unsaved changes guard & pagehide lock release ───────────────────── */
+    window.addEventListener('beforeunload', (e) => {
+        if (isDirty && !isNavigatingAfterSave) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+    window.addEventListener('pagehide', () => {
+        const csrfInput = document.querySelector('[name=csrf_token]');
         navigator.sendBeacon(
             {{ url_for('scoring.release_heat_lock', tournament_id=tournament.id, heat_id=heat.id)|tojson }},
-            new URLSearchParams({csrf_token: document.querySelector('[name=csrf_token]').value})
+            new URLSearchParams({csrf_token: csrfInput ? csrfInput.value : ''})
         );
     });
 });

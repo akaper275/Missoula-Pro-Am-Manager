@@ -107,6 +107,11 @@ class User(UserMixin, db.Model):
         return self.role in {self.ROLE_ADMIN, self.ROLE_JUDGE, self.ROLE_SCORER}
 
     @property
+    def can_access_ops_sidebar(self):
+        """True for staff roles that operate inside the tournament sidebar."""
+        return self.is_judge or self.can_score or self.can_register
+
+    @property
     def can_manage_fees(self):
         """Registration staff may collect and configure entry fees."""
         return self.can_register

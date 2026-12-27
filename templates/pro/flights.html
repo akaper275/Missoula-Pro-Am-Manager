@@ -189,6 +189,22 @@
     outline-offset: -2px;
     background: rgba(45,168,94,0.06);
 }
+.heat-tile table.comp-sortable.drag-gear-conflict {
+    outline: 2px solid rgba(239,43,22,0.85);
+    outline-offset: -2px;
+    background: rgba(239,43,22,0.12);
+}
+.heat-tile.drag-rest-gap {
+    outline: 2px solid rgba(232,144,18,0.85);
+    outline-offset: -2px;
+}
+.heat-feedback-pill {
+    display: inline-block;
+    margin-top: 6px;
+    margin-right: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
 
 /* ── Holding Bin ──────────────────────────────────────────── */
 .holding-bin {
@@ -514,6 +530,60 @@
     var tournamentId = {{ tournament.id }};
     var csrfEl = document.querySelector('meta[name="csrf-token"]');
     var csrfToken = csrfEl ? csrfEl.getAttribute('content') : '';
+    var DRAG_FEEDBACK_META = {{ drag_feedback_meta | default({}) | tojson }};
+    var heatMeta = DRAG_FEEDBACK_META.heat_meta || {};
+    var gearConflicts = DRAG_FEEDBACK_META.gear_conflicts || {};
+
+    function clearDragFeedbackBadges() {
+        document.querySelectorAll('.heat-feedback-pill').forEach(function (el) { el.remove(); });
+        document.querySelectorAll('.heat-tile.drag-rest-gap').forEach(function (el) {
+            el.classList.remove('drag-rest-gap');
+        });
+        document.querySelectorAll('.comp-sortable.drag-gear-conflict').forEach(function (el) {
+            el.classList.remove('drag-gear-conflict');
+        });
+    }
+
+    function appendTileBadge(tile, text, cls) {
+        if (!tile) return;
+        var existing = Array.from(tile.querySelectorAll('.heat-feedback-pill')).some(function (el) {
+            return el.textContent === text;
+        });
+        if (existing) return;
+        var badge = document.createElement('span');
+        badge.className = 'badge heat-feedback-pill ' + cls;
+        badge.textContent = text;
+        tile.appendChild(badge);
+    }
+
+    function getGlobalHeatList() {
+        return Array.from(document.querySelectorAll('.flight-drag-grid .heat-tile[data-heat-id]'));
+    }
+
+    function evaluateScheduleRestGaps() {
+        clearDragFeedbackBadges();
+        var tiles = getGlobalHeatList();
+        var lastSeenByComp = {};
+        tiles.forEach(function (tile, idx) {
+            var hid = String(tile.dataset.heatId || '');
+            var meta = heatMeta[hid];
+            if (!meta || !Array.isArray(meta.competitor_ids)) return;
+            var curMin = Number(meta.min_spacing || 4);
+            meta.competitor_ids.forEach(function (cid) {
+                var key = String(cid);
+                if (Object.prototype.hasOwnProperty.call(lastSeenByComp, key)) {
+                    var prev = lastSeenByComp[key];
+                    var gap = idx - prev.idx;
+                    var req = Math.max(prev.minSpacing, curMin);
+                    if (gap < req) {
+                        tile.classList.add('drag-rest-gap');
+                        appendTileBadge(tile, 'Rest gap: ' + gap + ' heat(s) (min ' + req + ')', 'bg-warning text-dark');
+                    }
+                }
+                lastSeenByComp[key] = { idx: idx, minSpacing: curMin };
+            });
+        });
+    }
 
     function snapshotAllFlights() {
         var out = [];
@@ -574,11 +644,16 @@
                 document.querySelectorAll('.flight-drag-grid').forEach(function (g) {
                     if (g !== grid) g.classList.add('drag-over');
                 });
+                evaluateScheduleRestGaps();
+            },
+            onChange: function () {
+                evaluateScheduleRestGaps();
             },
             onEnd: function () {
                 document.querySelectorAll('.flight-drag-grid').forEach(function (g) {
                     g.classList.remove('drag-over');
                 });
+                evaluateScheduleRestGaps();
                 persistChange();
             }
         });
@@ -613,6 +688,8 @@
             el.dataset.binIndex = String(idx);
             el.dataset.competitorId = String(item.competitor_id);
             el.dataset.eventId = String(item.event_id);
+            el.dataset.eventName = item.event_name || '';
+            el.dataset.originalHeatId = String(item.heat_id || '');
             el.dataset.competitorName = item.name;
             if (item.partner_id) { el.dataset.partnerId = String(item.partner_id); }
             var grip = document.createElement('i');
@@ -632,13 +709,19 @@
     }
     function addToBin(item) {
         var items = loadBin();
-        // Skip duplicates
-        if (items.some(function (i) { return i.competitor_id === item.competitor_id; })) { return; }
+        // Skip duplicates scoped by (event_id, competitor_id)
+        if (items.some(function (i) {
+            return Number(i.event_id) === Number(item.event_id)
+                && Number(i.competitor_id) === Number(item.competitor_id);
+        })) { return; }
         items.push(item);
         saveBin(items);
     }
-    function removeFromBin(competitorId) {
-        var items = loadBin().filter(function (i) { return i.competitor_id !== competitorId; });
+    function removeFromBin(eventId, competitorId) {
+        var items = loadBin().filter(function (i) {
+            return !(Number(i.event_id) === Number(eventId)
+                && Number(i.competitor_id) === Number(competitorId));
+        });
         saveBin(items);
     }
 
@@ -696,14 +779,57 @@
             ghostClass: 'sortable-ghost',
             dragClass: 'sortable-drag',
             onStart: function (evt) {
-                // Visually mark same-event heats as valid targets, others as invalid.
+                clearDragFeedbackBadges();
+                var draggedCompId = evt.item && evt.item.dataset ? Number(evt.item.dataset.competitorId) : NaN;
+                var eventConflictsMap = (gearConflicts[String(eventId)] && !Number.isNaN(draggedCompId))
+                    ? (gearConflicts[String(eventId)][String(draggedCompId)] || [])
+                    : [];
+                var conflictSet = new Set(eventConflictsMap.map(function (id) { return Number(id); }));
+                var tiles = getGlobalHeatList();
+                var sourceHeatId = evt.from && evt.from.dataset ? String(evt.from.dataset.heatId || '') : '';
+                var otherCompHeatPositions = [];
+                if (!Number.isNaN(draggedCompId)) {
+                    tiles.forEach(function (tile, idx) {
+                        var hid = String(tile.dataset.heatId || '');
+                        if (hid === sourceHeatId) return;
+                        var meta = heatMeta[hid];
+                        if (meta && Array.isArray(meta.competitor_ids) && meta.competitor_ids.indexOf(draggedCompId) !== -1) {
+                            otherCompHeatPositions.push({ idx: idx, minSpacing: Number(meta.min_spacing || 4) });
+                        }
+                    });
+                }
+
+                // Visually mark same-event heats as valid targets, others as invalid,
+                // and surface live gear-conflict & rest-gap warnings.
                 document.querySelectorAll('.comp-sortable').forEach(function (t) {
                     if (t === evt.from) return;
                     if (t.dataset.eventId === eventId && isRosterEditable(t)) {
                         var max = parseInt(t.dataset.maxStands, 10) || 4;
-                        var current = t.querySelectorAll('tr.comp-row').length;
-                        if (current < max) t.classList.add('drag-valid-target');
-                        else t.classList.add('drag-invalid-target');
+                        var rows = Array.from(t.querySelectorAll('tr.comp-row'));
+                        var hasGearConflict = rows.some(function (r) {
+                            return conflictSet.has(Number(r.dataset.competitorId));
+                        });
+                        var tile = t.closest('.heat-tile');
+                        if (hasGearConflict) {
+                            t.classList.add('drag-gear-conflict');
+                            appendTileBadge(tile, 'Gear conflict', 'bg-danger');
+                        } else if (rows.length < max) {
+                            t.classList.add('drag-valid-target');
+                        } else {
+                            t.classList.add('drag-invalid-target');
+                        }
+                        if (tile && otherCompHeatPositions.length) {
+                            var targetIdx = tiles.indexOf(tile);
+                            var targetMeta = heatMeta[String(t.dataset.heatId || '')];
+                            var targetMin = targetMeta ? Number(targetMeta.min_spacing || 4) : 4;
+                            var restViolation = otherCompHeatPositions.some(function (p) {
+                                return Math.abs(targetIdx - p.idx) < Math.max(p.minSpacing, targetMin);
+                            });
+                            if (restViolation) {
+                                tile.classList.add('drag-rest-gap');
+                                appendTileBadge(tile, 'Rest gap warning', 'bg-warning text-dark');
+                            }
+                        }
                     } else {
                         t.classList.add('drag-invalid-target');
                     }
@@ -711,16 +837,24 @@
             },
             onEnd: function () {
                 document.querySelectorAll('.comp-sortable').forEach(function (t) {
-                    t.classList.remove('drag-valid-target', 'drag-invalid-target');
+                    t.classList.remove('drag-valid-target', 'drag-invalid-target', 'drag-gear-conflict');
                 });
+                clearDragFeedbackBadges();
             },
             onAdd: function (evt) {
                 // A row dropped INTO this table from another heat or from the bin.
                 var tr = evt.item;
+                var fromBin = evt.from === binItemsEl;
                 var info = parseCompRow(tr);
                 var targetHeatId = parseInt(table.dataset.heatId, 10);
                 var max = parseInt(table.dataset.maxStands, 10) || 4;
                 var currentCount = table.querySelectorAll('tr.comp-row').length;
+
+                if (fromBin && String(tr.dataset.eventId) !== String(table.dataset.eventId)) {
+                    showToast('Competitor belongs to a different event (' + (tr.dataset.eventName || 'another event') + ').', 'danger');
+                    window.location.reload();
+                    return;
+                }
 
                 if (currentCount > max) {
                     showToast('Heat is full. Drop reverted — use the holding bin.', 'danger');
@@ -729,7 +863,7 @@
                 }
 
                 // Were we coming from another heat, or from the bin?
-                var fromBin = evt.from === binItemsEl;
+                var sourceEventId = fromBin ? parseInt(tr.dataset.eventId, 10) : info.event_id;
                 var sourceHeatId = fromBin
                     ? (tr.dataset.originalHeatId ? parseInt(tr.dataset.originalHeatId, 10) : null)
                     : info.heat_id;
@@ -761,7 +895,7 @@
                         window.location.reload();
                         return;
                     }
-                    if (fromBin) { removeFromBin(info.competitor_id); }
+                    if (fromBin) { removeFromBin(sourceEventId, info.competitor_id); }
                     // Quick reload so stand numbers + competitor orders reflect DB state.
                     window.location.reload();
                 }).catch(function () {
@@ -776,9 +910,14 @@
     // page reload — server still lists them in their original heat).
     function hideBinCompetitorsInHeats() {
         var items = loadBin();
-        var binIds = new Set(items.map(function (i) { return String(i.competitor_id); }));
+        var binKeys = new Set(items.map(function (i) {
+            return Number(i.event_id) + ':' + Number(i.competitor_id);
+        }));
         document.querySelectorAll('tr.comp-row').forEach(function (tr) {
-            if (binIds.has(tr.dataset.competitorId)) { tr.remove(); }
+            var table = tr.closest('.comp-sortable');
+            var evId = table ? Number(table.dataset.eventId) : 0;
+            var cid = Number(tr.dataset.competitorId);
+            if (binKeys.has(evId + ':' + cid)) { tr.remove(); }
         });
     }
 

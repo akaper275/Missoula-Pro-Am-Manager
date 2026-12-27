@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const nodeCrypto = require('node:crypto');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
@@ -51,14 +52,15 @@ function lockManager() {
     };
 }
 
-function loadTab(storage, locks, owner = {issuer_user_id: 11, issuer_role: 'scorer'}) {
+function loadTab(storage, locks, owner = {issuer_user_id: 11, issuer_role: 'scorer'}, cryptoOverride) {
+    const defaultCrypto = {
+        randomUUID: () => `00000000-0000-4000-8000-${String(Math.random()).slice(2, 14).padEnd(12, '0')}`,
+        getRandomValues: (bytes) => bytes,
+        subtle: {digest: async () => new Uint8Array(32)}
+    };
     const window = {
         ProAmCurrentUser: owner,
-        crypto: {
-            randomUUID: () => `00000000-0000-4000-8000-${String(Math.random()).slice(2, 14).padEnd(12, '0')}`,
-            getRandomValues: (bytes) => bytes,
-            subtle: {digest: async () => new Uint8Array(32)}
-        }
+        crypto: cryptoOverride === undefined ? defaultCrypto : cryptoOverride
     };
     const context = vm.createContext({
         FormData: class FormData {},
@@ -207,6 +209,67 @@ async function main() {
         Array.from(fallbackFirst.read(), (row) => row.request_id).sort(),
         ['fallback-one', 'fallback-two']
     );
+
+    // Non-HTTPS field LAN: window.crypto.subtle is absent (and even window.crypto absent).
+    const httpStorage = sharedStorage();
+    const httpTab = loadTab(httpStorage, undefined, {issuer_user_id: 11, issuer_role: 'scorer'}, {
+        getRandomValues: (bytes) => {
+            for (let i = 0; i < bytes.length; i += 1) bytes[i] = (i * 17 + 3) & 0xff;
+            return bytes;
+        }
+    });
+    const noCryptoTab = loadTab(sharedStorage(), undefined, {issuer_user_id: 11, issuer_role: 'scorer'}, undefined);
+    // Pass null to remove crypto completely
+    const bareTab = loadTab(sharedStorage(), undefined, {issuer_user_id: 11, issuer_role: 'scorer'}, null);
+
+    const vectors = [
+        '',
+        'abc',
+        'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
+        '[["heat_id","9"],["result_22","14.34"],["tournament_id","7"]]',
+        'Timber! 🌲🪓 Café — Missoula Pro-Am 2026',
+        'x'.repeat(130)
+    ];
+    for (const vec of vectors) {
+        const expected = nodeCrypto.createHash('sha256').update(vec, 'utf8').digest('hex');
+        assert.equal(await httpTab.sha256(vec), expected, `HTTP sha256 mismatch for ${vec.slice(0, 20)}`);
+        assert.equal(await bareTab.sha256(vec), expected, `no-crypto sha256 mismatch for ${vec.slice(0, 20)}`);
+    }
+
+    // Throwing crypto.subtle.digest also falls back cleanly to pure-JS SHA-256.
+    const throwingTab = loadTab(sharedStorage(), undefined, {issuer_user_id: 11, issuer_role: 'scorer'}, {
+        getRandomValues: (bytes) => bytes,
+        subtle: {digest: async () => { throw new Error('NotSupportedError'); }}
+    });
+    const expectedThrowFallback = nodeCrypto.createHash('sha256').update('fallback-test', 'utf8').digest('hex');
+    assert.equal(await throwingTab.sha256('fallback-test'), expectedThrowFallback);
+
+    // prepareEntry works end-to-end on HTTP LAN without crypto.subtle or randomUUID.
+    const preparedHttp = await httpTab.prepareEntry({
+        heat_id: 9,
+        payload: {
+            heat_id: '9',
+            tournament_id: '7',
+            t1_run1_22: '14.32',
+            t2_run1_22: '14.36'
+        }
+    }, context);
+    assert.match(preparedHttp.request_id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.match(preparedHttp.payload_sha256, /^[0-9a-f]{64}$/);
+    assert.equal(preparedHttp.payload.payload_sha256, preparedHttp.payload_sha256);
+
+    const preparedBare = await bareTab.prepareEntry({
+        heat_id: 9,
+        payload: {
+            heat_id: '9',
+            tournament_id: '7',
+            t1_run1_22: '14.32',
+            t2_run1_22: '14.36'
+        }
+    }, context);
+    assert.match(preparedBare.request_id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.match(preparedBare.payload_sha256, /^[0-9a-f]{64}$/);
+    assert.ok(noCryptoTab);
 }
 
 main().catch((error) => {

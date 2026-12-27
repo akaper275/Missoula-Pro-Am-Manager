@@ -62,6 +62,24 @@
         margin-bottom: 0.35rem; padding-left: 0.75rem;
         font-weight: 600;
     }
+    .rank-move-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        margin-left: auto;
+        flex-shrink: 0;
+    }
+    .rank-move-btn {
+        padding: 0.15rem 0.45rem;
+        line-height: 1.2;
+        font-size: 0.78rem;
+        min-width: 28px;
+        min-height: 28px;
+    }
+    .rank-item:focus-visible {
+        outline: 2px solid var(--sx-gold-bright, #ffd94a);
+        outline-offset: 1px;
+    }
 </style>
 
 <div class="container-fluid py-3">
@@ -155,7 +173,7 @@
                             <ul class="rank-list" id="ranked_{{ category }}_{{ gender_key }}"
                                 data-category="{{ category }}" data-gender="{{ gender_key }}" data-zone="ranked">
                                 {% for entry in ranked_entries %}
-                                <li class="rank-item" data-id="{{ entry.competitor.id }}">
+                                <li class="rank-item" data-id="{{ entry.competitor.id }}" tabindex="0">
                                     <span class="drag-handle"><i class="bi bi-grip-vertical"></i></span>
                                     <span class="rank-number">{{ loop.index }}</span>
                                     <span class="comp-name">
@@ -166,6 +184,24 @@
                                         {% if entry.competitor.is_left_handed_springboard and 'springboard' in category %}
                                             <span class="badge bg-info text-dark ms-1 small">Left-handed</span>
                                         {% endif %}
+                                    </span>
+                                    <span class="rank-move-controls">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm rank-move-btn"
+                                                data-move="up"
+                                                aria-label="Move {{ entry.competitor.display_name }} up"
+                                                title="Move up (ArrowUp)">
+                                            <i class="bi bi-arrow-up"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm rank-move-btn"
+                                                data-move="down"
+                                                aria-label="Move {{ entry.competitor.display_name }} down"
+                                                title="Move down (ArrowDown)">
+                                            <i class="bi bi-arrow-down"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-warning btn-sm rank-move-btn"
+                                                data-move="toggle-zone"
+                                                aria-label="Unrank {{ entry.competitor.display_name }}"
+                                                title="Move to Unranked">Unrank</button>
                                     </span>
                                 </li>
                                 {% endfor %}
@@ -180,7 +216,7 @@
                             <ul class="rank-list" id="unranked_{{ category }}_{{ gender_key }}"
                                 data-category="{{ category }}" data-gender="{{ gender_key }}" data-zone="unranked">
                                 {% for entry in unranked_entries %}
-                                <li class="rank-item" data-id="{{ entry.competitor.id }}">
+                                <li class="rank-item" data-id="{{ entry.competitor.id }}" tabindex="0">
                                     <span class="drag-handle"><i class="bi bi-grip-vertical"></i></span>
                                     <span class="rank-number">-</span>
                                     <span class="comp-name">
@@ -191,6 +227,24 @@
                                         {% if entry.competitor.is_left_handed_springboard and 'springboard' in category %}
                                             <span class="badge bg-info text-dark ms-1 small">Left-handed</span>
                                         {% endif %}
+                                    </span>
+                                    <span class="rank-move-controls">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm rank-move-btn"
+                                                data-move="up"
+                                                aria-label="Move {{ entry.competitor.display_name }} up"
+                                                title="Move up (ArrowUp)">
+                                            <i class="bi bi-arrow-up"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm rank-move-btn"
+                                                data-move="down"
+                                                aria-label="Move {{ entry.competitor.display_name }} down"
+                                                title="Move down (ArrowDown)">
+                                            <i class="bi bi-arrow-down"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-success btn-sm rank-move-btn"
+                                                data-move="toggle-zone"
+                                                aria-label="Rank {{ entry.competitor.display_name }}"
+                                                title="Move to Ranked">Rank</button>
                                     </span>
                                 </li>
                                 {% endfor %}
@@ -244,13 +298,27 @@
                             data-event-id="{{ bdata.event.id }}"
                             data-school="{{ sg.school }}">
                             {% for comp in sg.competitors %}
-                            <li class="rank-item" data-id="{{ comp.id }}">
+                            <li class="rank-item" data-id="{{ comp.id }}" tabindex="0">
                                 <span class="drag-handle"><i class="bi bi-grip-vertical"></i></span>
                                 <span class="rank-number">{{ loop.index }}</span>
                                 <span class="comp-name">{{ comp.name }}</span>
                                 {% if comp.seed %}
-                                <span class="badge bg-primary ms-auto small">Seed #{{ comp.seed }}</span>
+                                <span class="badge bg-primary ms-2 small">Seed #{{ comp.seed }}</span>
                                 {% endif %}
+                                <span class="rank-move-controls">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm rank-move-btn"
+                                            data-move="up"
+                                            aria-label="Move {{ comp.name }} up"
+                                            title="Move up (ArrowUp)">
+                                        <i class="bi bi-arrow-up"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm rank-move-btn"
+                                            data-move="down"
+                                            aria-label="Move {{ comp.name }} down"
+                                            title="Move down (ArrowDown)">
+                                        <i class="bi bi-arrow-down"></i>
+                                    </button>
+                                </span>
                             </li>
                             {% endfor %}
                         </ul>
@@ -292,6 +360,66 @@
         });
     }
 
+    function syncZoneLabels(cat, gender) {
+        var ranked = document.getElementById('ranked_' + cat + '_' + gender);
+        var unranked = document.getElementById('unranked_' + cat + '_' + gender);
+        if (ranked) {
+            renumber(ranked);
+            ranked.querySelectorAll('button[data-move="toggle-zone"]').forEach(function(btn) {
+                btn.textContent = 'Unrank';
+                btn.classList.remove('btn-outline-success');
+                btn.classList.add('btn-outline-warning');
+                btn.title = 'Move to Unranked';
+            });
+        }
+        if (unranked) {
+            clearNumbers(unranked);
+            unranked.querySelectorAll('button[data-move="toggle-zone"]').forEach(function(btn) {
+                btn.textContent = 'Rank';
+                btn.classList.remove('btn-outline-warning');
+                btn.classList.add('btn-outline-success');
+                btn.title = 'Move to Ranked';
+            });
+        }
+    }
+
+    function moveRankItem(item, direction, focusEl) {
+        var list = item.closest('.rank-list');
+        if (!list) return;
+        var cat = list.dataset.category;
+        var gender = list.dataset.gender;
+        var zone = list.dataset.zone;
+
+        if (direction === 'up') {
+            if (item.previousElementSibling) {
+                list.insertBefore(item, item.previousElementSibling);
+            } else if (zone === 'unranked' && cat && gender) {
+                var rankedList = document.getElementById('ranked_' + cat + '_' + gender);
+                if (rankedList) rankedList.appendChild(item);
+            }
+        } else if (direction === 'down') {
+            if (item.nextElementSibling) {
+                list.insertBefore(item.nextElementSibling, item);
+            } else if (zone === 'ranked' && cat && gender) {
+                var unrankedList = document.getElementById('unranked_' + cat + '_' + gender);
+                if (unrankedList) unrankedList.insertBefore(item, unrankedList.firstChild);
+            }
+        } else if (direction === 'toggle-zone' && cat && gender) {
+            var targetId = zone === 'ranked' ? ('unranked_' + cat + '_' + gender) : ('ranked_' + cat + '_' + gender);
+            var targetList = document.getElementById(targetId);
+            if (targetList) targetList.appendChild(item);
+        }
+
+        if (cat && gender) {
+            syncZoneLabels(cat, gender);
+        } else {
+            renumber(list);
+        }
+        if (focusEl && typeof focusEl.focus === 'function') {
+            focusEl.focus();
+        }
+    }
+
     // ── Pro ability ranking lists (ranked/unranked zones) ──
     // NOTE: no `handle:` option — the whole row is draggable. Past behavior
     // restricted drag to a tiny grip icon, which caused users to think the
@@ -304,13 +432,12 @@
         Sortable.create(list, {
             group: groupName,
             animation: 150,
+            filter: '.rank-move-btn, button',
+            preventOnFilter: false,
             ghostClass: 'sortable-ghost',
             chosenClass: 'sortable-chosen',
             onEnd: function() {
-                var ranked = document.getElementById('ranked_' + cat + '_' + gender);
-                var unranked = document.getElementById('unranked_' + cat + '_' + gender);
-                if (ranked) renumber(ranked);
-                if (unranked) clearNumbers(unranked);
+                syncZoneLabels(cat, gender);
             }
         });
     });
@@ -319,11 +446,33 @@
     document.querySelectorAll('.birling-school-list').forEach(function(list) {
         Sortable.create(list, {
             animation: 150,
+            filter: '.rank-move-btn, button',
+            preventOnFilter: false,
             ghostClass: 'sortable-ghost',
             chosenClass: 'sortable-chosen',
             onEnd: function() { renumber(list); }
         });
     });
+
+    var formEl = document.getElementById('rankingsForm');
+    if (formEl) {
+        formEl.addEventListener('click', function(e) {
+            var btn = e.target.closest('.rank-move-btn');
+            if (!btn) return;
+            var item = btn.closest('.rank-item');
+            if (!item) return;
+            moveRankItem(item, btn.dataset.move, btn);
+        });
+
+        formEl.addEventListener('keydown', function(e) {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            var item = e.target.closest('.rank-item');
+            if (!item) return;
+            e.preventDefault();
+            var focusTarget = e.target.classList.contains('rank-move-btn') ? e.target : item;
+            moveRankItem(item, e.key === 'ArrowUp' ? 'up' : 'down', focusTarget);
+        });
+    }
 
     // ── On form submit, populate all hidden inputs ──
     document.getElementById('rankingsForm').addEventListener('submit', function() {

@@ -35,6 +35,14 @@
     <form method="POST" action="{{ url_for('registration.pro_gear_parse_confirm', tournament_id=tournament.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
+        {% if pro_competitor_names %}
+        <datalist id="proCompetitorNames">
+            {% for cname in pro_competitor_names %}
+            <option value="{{ cname }}"></option>
+            {% endfor %}
+        </datalist>
+        {% endif %}
+
         <div class="mb-3">
             <button type="button" class="btn btn-outline-secondary btn-sm me-2" id="selectAll">Select All</button>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="clearAll">Clear All</button>
@@ -67,7 +75,7 @@
                 <div class="row g-3">
                     <div class="col-md-4">
                         <h6 class="text-muted small">Free-Text Details</h6>
-                        <p class="mb-0 small">{{ row.details_text }}</p>
+                        <p class="mb-0 small">{{ row.highlighted_details_html if row.highlighted_details_html is defined else row.details_text }}</p>
                     </div>
                     <div class="col-md-8">
                         <h6 class="text-muted small">Proposed Gear Map</h6>
@@ -77,7 +85,7 @@
                                 <tr>
                                     <th>Event Key</th>
                                     <th>Event Label</th>
-                                    <th>Partner</th>
+                                    <th>Partner (editable)</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -85,7 +93,15 @@
                                 <tr>
                                     <td><code>{{ key }}</code></td>
                                     <td>{{ row.event_labels.get(key, key) }}</td>
-                                    <td>{{ partner }}</td>
+                                    <td>
+                                        <input type="text"
+                                               class="form-control form-control-sm"
+                                               name="gear_partner_{{ row.competitor.id }}_{{ key }}"
+                                               value="{{ partner }}"
+                                               {% if pro_competitor_names %}list="proCompetitorNames"{% endif %}
+                                               aria-label="Gear partner for {{ row.competitor.display_name }} ({{ row.event_labels.get(key, key) }})"
+                                               placeholder="Blank to skip">
+                                    </td>
                                 </tr>
                                 {% endfor %}
                             </tbody>
@@ -116,12 +132,18 @@
 <script>
 (function () {
     'use strict';
-    document.getElementById('selectAll').addEventListener('click', function () {
-        document.querySelectorAll('.confirm-check').forEach(function (cb) { cb.checked = true; });
-    });
-    document.getElementById('clearAll').addEventListener('click', function () {
-        document.querySelectorAll('.confirm-check').forEach(function (cb) { cb.checked = false; });
-    });
+    var selectAllBtn = document.getElementById('selectAll');
+    var clearAllBtn = document.getElementById('clearAll');
+    if (selectAllBtn) {
+        selectAllBtn.addEventListener('click', function () {
+            document.querySelectorAll('.confirm-check').forEach(function (cb) { cb.checked = true; });
+        });
+    }
+    if (clearAllBtn) {
+        clearAllBtn.addEventListener('click', function () {
+            document.querySelectorAll('.confirm-check').forEach(function (cb) { cb.checked = false; });
+        });
+    }
 }());
 </script>
 {% endblock %}

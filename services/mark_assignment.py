@@ -3,8 +3,9 @@ Mark Assignment Service — STRATHMARK handicap start-mark pipeline.
 
 When an event is configured as a handicap-format event (Event.is_handicap=True),
 each competitor needs a start mark (in seconds) assigned before the event runs.
-The start mark is stored on EventResult.handicap_factor and is subtracted from
-the competitor's raw time by scoring_engine._metric() to produce their net time.
+The start mark is stored on EventResult.handicap_factor and is added to the
+competitor's raw cutting duration by scoring_engine._metric() to produce their
+common-count completion (common finish = raw cutting duration + start mark).
 
 This module provides:
   - assign_handicap_marks(event)  — top-level call; populates
@@ -54,6 +55,7 @@ Integration points:
 from __future__ import annotations
 
 import csv
+import difflib
 import io
 import logging
 from typing import Any, Optional
@@ -782,18 +784,62 @@ def parse_marks_csv(file_storage, results: list) -> tuple[list[dict], list[str]]
         else:
             warning = (warning + '; ' if warning else '') + 'mark cell is blank'
 
+        suggestions = (
+            _fuzzy_match_suggestions(csv_name_value, results)
+            if matched_result is None and csv_name_value
+            else []
+        )
+
         preview_rows.append({
             'matched_result_id': matched_result.id if matched_result is not None else None,
             'competitor_name': display_name or csv_name_value or csv_id_value,
             'proposed_mark': proposed_mark,
             'warning': warning,
             'csv_name': csv_name_value or csv_id_value,
+            'suggestions': suggestions,
         })
 
     if not preview_rows:
         errors.append('CSV contained no data rows.')
 
     return preview_rows, errors
+
+
+def _fuzzy_match_suggestions(
+    csv_name: str,
+    results: list,
+    *,
+    limit: int = 5,
+    min_score: float = 0.35,
+) -> list[dict]:
+    """Return top fuzzy-matched EventResult candidates for an unmatched CSV name."""
+    query = _normalise_name(csv_name)
+    if not query or not results:
+        return []
+    q_tokens = set(query.split())
+    scored: list[tuple[float, str, int]] = []
+    for r in results:
+        target = _normalise_name(getattr(r, 'competitor_name', None))
+        if not target:
+            continue
+        seq_ratio = difflib.SequenceMatcher(None, query, target).ratio()
+        t_tokens = set(target.split())
+        union = q_tokens | t_tokens
+        token_ratio = (len(q_tokens & t_tokens) / len(union)) if union else 0.0
+        blended = 0.6 * seq_ratio + 0.4 * token_ratio
+        score = max(seq_ratio, blended)
+        if score >= min_score:
+            scored.append((score, r.competitor_name, r.id))
+    scored.sort(key=lambda item: (-item[0], item[1].lower(), item[2]))
+    return [
+        {
+            'result_id': rid,
+            'competitor_name': cname,
+            'score': round(score, 3),
+            'score_pct': int(round(score * 100)),
+        }
+        for score, cname, rid in scored[:limit]
+    ]
 
 
 def _normalise_name(name: Optional[str]) -> str:

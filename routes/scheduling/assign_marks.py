@@ -400,7 +400,7 @@ def assign_marks(tournament_id: int, event_id: int):
                                         tournament_id=tournament_id, event_id=event_id))
 
             results_by_id = {r.id: r for r in results}
-            written = 0
+            written_ids: set[int] = set()
             skipped = 0
             reviewed_at = utc_now_naive()
             for r in results:
@@ -429,7 +429,47 @@ def assign_marks(tournament_id: int, event_id: int):
                 # the residual logger doesn't compare against a stale value.
                 r.predicted_time = None
                 r.mark_assigned_at = reviewed_at
-                written += 1
+                written_ids.add(r.id)
+
+            # Inline fuzzy-matched / manually resolved unmatched CSV rows
+            for key, raw_rid in request.form.items():
+                if not key.startswith('csv_assign_result_'):
+                    continue
+                suffix = key[len('csv_assign_result_'):]
+                rid_str = (raw_rid or '').strip()
+                if not rid_str:
+                    continue
+                try:
+                    rid = int(rid_str)
+                except (TypeError, ValueError):
+                    continue
+                r = results_by_id.get(rid)
+                if r is None:
+                    continue
+                mark_raw = (request.form.get(f'csv_assign_mark_{suffix}') or '').strip()
+                if not mark_raw:
+                    continue
+                try:
+                    val = float(mark_raw)
+                except (TypeError, ValueError):
+                    flash(
+                        f'Invalid mark for {r.competitor_name}: {mark_raw!r} — skipped.',
+                        'warning',
+                    )
+                    skipped += 1
+                    continue
+                if val < 0:
+                    flash(
+                        f'Negative mark for {r.competitor_name} ({val:.2f}s) — clamped to 0.',
+                        'warning',
+                    )
+                    val = 0.0
+                r.handicap_factor = val
+                r.predicted_time = None
+                r.mark_assigned_at = reviewed_at
+                written_ids.add(r.id)
+
+            written = len(written_ids)
 
             try:
                 db.session.commit()
@@ -502,11 +542,19 @@ def _build_mark_rows(results):
     for r in results:
         hf = r.handicap_factor
         has_mark = hf is not None and hf > 0
+        if r.predicted_time is not None:
+            provenance = 'STRATHMARK'
+        elif r.mark_assigned_at is not None:
+            provenance = 'Manual / CSV'
+        else:
+            provenance = 'Unreviewed'
         mark_rows.append({
             'result': r,
             'has_mark': has_mark,
             'mark_display': f'{hf:.1f}s' if has_mark else 'None (scratch)',
             'is_reviewed': r.mark_assigned_at is not None,
+            'predicted_time': r.predicted_time,
+            'provenance': provenance,
         })
     return mark_rows
 

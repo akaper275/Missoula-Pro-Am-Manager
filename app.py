@@ -310,14 +310,17 @@ def _create_app_inner():
         # Unscored heat count for sidebar badge — only when inside a tournament route.
         # DB query lives in services/sidebar_aggregator.py so app.py stays free of
         # ORM logic.
-        from services.sidebar_aggregator import unscored_heats_count
-        tid = request.view_args.get('tournament_id') if request.view_args else None
-        show_judge_sidebar = bool(
+        from services.sidebar_aggregator import sidebar_context, unscored_heats_count
+        tid = request.view_args.get('tournament_id', request.view_args.get('tid')) if request.view_args else None
+        is_auth = getattr(current_user, 'is_authenticated', False)
+        show_ops_sidebar = bool(
             tid
-            and getattr(current_user, 'is_authenticated', False)
-            and getattr(current_user, 'is_judge', False)
+            and is_auth
+            and getattr(current_user, 'can_access_ops_sidebar', False)
         )
-        unscored_heats = unscored_heats_count(tid) if show_judge_sidebar else 0
+        can_score = bool(show_ops_sidebar and getattr(current_user, 'can_score', False))
+        unscored_heats = unscored_heats_count(tid) if can_score else 0
+        sb_ctx = sidebar_context(tid, include_unscored=can_score) if show_ops_sidebar else {}
 
         return {
             'NAV': text.section('NAV'),
@@ -326,6 +329,11 @@ def _create_app_inner():
             'CURRENT_LANG': text.get_language(),
             'ui': text.ui,
             'unscored_heats': unscored_heats,
+            'unscored_college_heats': sb_ctx.get('unscored_college_heats', 0),
+            'unscored_pro_heats': sb_ctx.get('unscored_pro_heats', 0),
+            'sidebar_has_saw_hand': sb_ctx.get('has_saw_hand_events', False),
+            'shadow_outbox_pending': sb_ctx.get('shadow_outbox_pending', 0),
+            'shadow_outbox_failed': sb_ctx.get('shadow_outbox_failed', 0),
             # Cache-bust token for static asset URLs. Uses theme.css mtime so
             # any CSS edit forces every browser to fetch the new file on the
             # next request — without this, deploying a CSS fix only takes
@@ -416,6 +424,17 @@ def _create_app_inner():
                                    mimetype='application/javascript')
 
     @app.before_request
+    def _generate_csp_nonce():
+        """Generate a per-request CSP nonce before auth hooks can abort(403)."""
+        g.csp_nonce = _secrets.token_urlsafe(16)
+
+    @app.teardown_request
+    def _clear_request_scoped_g(_exc=None):
+        """Clear request-scoped g attributes when a shared AppContext outlives a request."""
+        g.pop('_login_user', None)
+        g.pop('csp_nonce', None)
+
+    @app.before_request
     def require_judge_for_management_routes():
         """Protect management routes while keeping login and portals available."""
         endpoint = request.endpoint or ''
@@ -484,12 +503,6 @@ def _create_app_inner():
             abort(403)
         return None
 
-    @app.before_request
-    def _generate_csp_nonce():
-        """Generate a per-request CSP nonce. Used by both the CSP header and
-        the after_request inline-tag injector."""
-        g.csp_nonce = _secrets.token_urlsafe(16)
-
     @app.after_request
     def apply_html_post_processing(response: Response):
         """Final HTML body transforms: language translation + CSP nonce injection.
@@ -506,7 +519,7 @@ def _create_app_inner():
         content_type = response.content_type or ''
         if response.direct_passthrough or 'text/html' not in content_type:
             return response
-        if response.status_code < 200 or response.status_code >= 300:
+        if response.status_code < 200 or (300 <= response.status_code < 400):
             return response
 
         body = response.get_data(as_text=True)

@@ -18,9 +18,12 @@ from models.competitor_identity import Competitor
 from services.audit import log_action
 from services.background_jobs import submit as submit_job
 from services.flight_builder import (
+    EVENT_SPACING_TIERS,
+    MIN_HEAT_SPACING,
     lock_tournament_schedule,
     serialize_sqlite_schedule_writer,
 )
+from services.gear_sharing import competitors_share_gear_for_event
 from services.partner_resolver import _resolve_partner_name_local, lookup_partner_cid
 from services.schedule_generation import (
     FLIGHT_COUNT_MAX,
@@ -161,12 +164,17 @@ def flight_list(tournament_id):
     # Pre-fetch competitor names + stand assignments for display.
     # Preserve flight sequence order so the displayed opener matches the actual show order.
     flight_data = []
+    heat_meta: dict[str, dict] = {}
+    events_by_id: dict[int, Event] = {}
+    pro_comps_by_event: dict[int, dict[int, ProCompetitor]] = {}
+
     for flight in flights:
         heat_rows = []
         for heat in flight.get_heats_ordered():
             event = db.session.get(Event, heat.event_id)
             if not event:
                 continue
+            events_by_id[event.id] = event
             comp_ids = heat.get_competitors()
             assignments = heat.get_stand_assignments()
             if event.event_type == 'college':
@@ -175,6 +183,18 @@ def flight_list(tournament_id):
             else:
                 comps = {c.id: c for c in ProCompetitor.query.filter(
                     ProCompetitor.id.in_(comp_ids)).all()} if comp_ids else {}
+                if comps:
+                    pro_comps_by_event.setdefault(event.id, {}).update(comps)
+
+            min_spacing = EVENT_SPACING_TIERS.get(
+                event.stand_type or '', (MIN_HEAT_SPACING, MIN_HEAT_SPACING)
+            )[0]
+            heat_meta[str(heat.id)] = {
+                'event_id': event.id,
+                'stand_type': event.stand_type or '',
+                'min_spacing': min_spacing,
+                'competitor_ids': list(comp_ids),
+            }
 
             # For partnered events, resolve each competitor's partner_id
             # (the other ProCompetitor.id bound to this event in their
@@ -210,10 +230,36 @@ def flight_list(tournament_id):
             'order_digest': flight_order_digest(flight),
         })
 
+    all_pro_events = [e for e in events_by_id.values() if e.event_type == 'pro']
+    gear_conflicts: dict[str, dict[str, list[int]]] = {}
+    for eid, comp_map in pro_comps_by_event.items():
+        event_obj = events_by_id[eid]
+        comp_list = list(comp_map.items())
+        event_conflicts: dict[str, list[int]] = {}
+        for i in range(len(comp_list)):
+            cid1, c1 = comp_list[i]
+            g1 = c1.get_gear_sharing() if hasattr(c1, 'get_gear_sharing') else {}
+            for j in range(i + 1, len(comp_list)):
+                cid2, c2 = comp_list[j]
+                g2 = c2.get_gear_sharing() if hasattr(c2, 'get_gear_sharing') else {}
+                if competitors_share_gear_for_event(
+                    c1.name, g1, c2.name, g2, event_obj, all_events=all_pro_events
+                ):
+                    event_conflicts.setdefault(str(cid1), []).append(cid2)
+                    event_conflicts.setdefault(str(cid2), []).append(cid1)
+        if event_conflicts:
+            gear_conflicts[str(eid)] = event_conflicts
+
+    drag_feedback_meta = {
+        'heat_meta': heat_meta,
+        'gear_conflicts': gear_conflicts,
+    }
+
     return render_template('pro/flights.html',
                            tournament=tournament,
                            flights=flights,
-                           flight_data=flight_data)
+                           flight_data=flight_data,
+                           drag_feedback_meta=drag_feedback_meta)
 
 
 # ---------------------------------------------------------------------------

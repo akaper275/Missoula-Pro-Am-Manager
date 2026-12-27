@@ -426,6 +426,7 @@
                 <form method="post"
                       action="{{ url_for('main.activate_competition', tournament_id=tournament.id, competition_type='college') }}"
                       class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit"
                             class="btn btn-success btn-sm"
                             data-confirm="Start college day? This will set the tournament to College Active."
@@ -450,6 +451,7 @@
             <form method="post"
                   action="{{ url_for('main.activate_competition', tournament_id=tournament.id, competition_type='pro') }}"
                   class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit"
                         class="btn btn-primary btn-sm"
                         data-confirm="Advance to Pro Day? College results will be locked."
@@ -768,6 +770,7 @@
     {% endif %}
 
 </div>
+{% endblock %}
 
 {% block extra_js %}
 <script>
@@ -789,5 +792,4 @@
             .catch(function () {}); // silent fail
     })();
 </script>
-{% endblock %}
 {% endblock %}

@@ -217,7 +217,7 @@
         <div class="entry-logo-proam">
             <img src="{{ url_for('static', filename='img/missoula-pro-am-logo.png') }}"
                  alt="Missoula Pro Am"
-                 onerror="this.parentElement.style.opacity='0';">
+                 data-hide-on-error="parent-opacity">
         </div>
 
         <h1 class="entry-hero-title">{{ COMPETITION.app_title }}</h1>
@@ -246,8 +246,17 @@
         </div>
     </a>
 
-    <!-- ── Secondary: Judge + Spectator ──────────────────────── -->
-    <div class="role-secondary-row">
+    <!-- ── Secondary: School Captain + Judge + Spectator ─────── -->
+    <div class="role-secondary-row" style="grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));">
+        <a class="role-secondary"
+           href="{{ url_for('portal.school_access') }}">
+            <div class="role-secondary-icon"><i class="bi bi-mortarboard-fill"></i></div>
+            <div class="role-secondary-text">
+                <strong>College School Captain</strong>
+                <small>Team schedules &amp; standings</small>
+            </div>
+        </a>
+
         <a class="role-secondary"
            href="{{ url_for('auth.login', next=url_for('main.judge_dashboard')) }}">
             <div class="role-secondary-icon"><i class="bi bi-shield-lock-fill"></i></div>

@@ -71,7 +71,8 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>Reason <input class="form-control" name="reason" maxlength="500" required></label>
             <button type="submit" class="btn btn-sm btn-outline-dark"
-                    onclick="return confirm('Remove the override and re-run validation? The team will flip back to invalid if errors remain.')">
+                    data-confirm="Remove the override and re-run validation? The team will flip back to invalid if errors remain."
+                    data-confirm-title="Remove Validation Override">
                 <i class="bi bi-x-circle"></i> Remove Override
             </button>
         </form>
@@ -696,7 +697,10 @@
         <form action="{{ url_for('registration.override_team_validation', tournament_id=tournament.id, team_id=team.id) }}" method="POST" class="mt-2">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <label>Reason <input class="form-control" name="reason" maxlength="500" required></label>
-            <button type="submit" class="btn btn-outline-danger w-100" onclick="return confirm('Override validation and mark this team as valid despite errors?')">
+            <button type="submit" class="btn btn-outline-danger w-100"
+                    data-confirm="Override validation and mark this team as valid despite errors?"
+                    data-confirm-title="Force Validation Override"
+                    data-confirm-danger>
                                 <i class="bi bi-shield-exclamation"></i> Admin Override — Force Valid
                             </button>
                         </form>
@@ -720,15 +724,6 @@ function proamTogglePartner(select, memberId) {
     }
 }
 
-document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-        form.addEventListener('submit', function (e) {
-            if (!confirm(form.dataset.confirm)) {
-                e.preventDefault();
-            }
-        });
-    });
-});
 document.addEventListener('change', function (e) {
     var t = e.target.closest('[data-toggle-partner]');
     if (t) { proamTogglePartner(t, t.dataset.togglePartner); }

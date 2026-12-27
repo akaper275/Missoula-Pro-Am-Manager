@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ tournament.name }} {{ tournament.year }} — Live Display</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/font/bootstrap-icons.min.css') }}">
 <style>
 body {
     background: #0a1628;
@@ -162,7 +163,7 @@ body {
 </div>
 
 <div class="ticker">
-    <span>{{ tournament.name }} {{ tournament.year }} — Live Display</span>
+    <span>{{ tournament.name }} {{ tournament.year }} — Live Display &middot; <span id="kioskRefreshStatus">Live &middot; Auto-refresh 60s</span></span>
     <div class="progress-dots">
         <div class="dot active" id="dot-0"></div>
         <div class="dot" id="dot-1"></div>
@@ -175,6 +176,7 @@ body {
 const panels = ['panel-college', 'panel-pro', 'panel-results', 'panel-heats'];
 let current = 0;
 const INTERVAL = 15000;
+const REFRESH_INTERVAL_MS = 60000;
 
 function showPanel(idx) {
     panels.forEach((id, i) => {
@@ -187,6 +189,40 @@ function showPanel(idx) {
 }
 
 setInterval(() => showPanel((current + 1) % panels.length), INTERVAL);
+
+async function refreshKioskData() {
+    const statusEl = document.getElementById('kioskRefreshStatus');
+    try {
+        const resp = await fetch(window.location.href, {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'fetch' }
+        });
+        if (!resp.ok) {
+            window.location.reload();
+            return;
+        }
+        const html = await resp.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        panels.forEach((id) => {
+            const currentPanel = document.getElementById(id);
+            const nextPanel = doc.getElementById(id);
+            if (currentPanel && nextPanel) {
+                const nodes = Array.from(nextPanel.childNodes).map((node) =>
+                    document.importNode(node, true)
+                );
+                currentPanel.replaceChildren(...nodes);
+            }
+        });
+        if (statusEl) {
+            const t = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+            statusEl.textContent = 'Live \u00b7 Updated ' + t + ' \u00b7 Auto-refresh 60s';
+        }
+    } catch (_err) {
+        window.location.reload();
+    }
+}
+
+setInterval(refreshKioskData, REFRESH_INTERVAL_MS);
 
 // Clock
 function updateClock() {

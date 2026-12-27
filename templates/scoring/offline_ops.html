@@ -188,9 +188,22 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function resultFieldCount(payload) {
-        return Object.keys(payload || {}).filter(function (k) {
-            return k.startsWith('result_') && payload[k] !== '';
-        }).length;
+        const seen = new Set();
+        const nonFinish = new Set(['dnf', 'dq', 'scratched']);
+        Object.keys(payload || {}).forEach(function (k) {
+            const val = payload[k];
+            if (val === null || val === undefined || String(val).trim() === '') return;
+            const scoreMatch = k.match(/^(?:result[23]?|t[12]_run[12])_(\d+)$/);
+            if (scoreMatch) {
+                seen.add(scoreMatch[1]);
+                return;
+            }
+            const statusMatch = k.match(/^status_(\d+)$/);
+            if (statusMatch && nonFinish.has(String(val))) {
+                seen.add(statusMatch[1]);
+            }
+        });
+        return seen.size;
     }
 
     function eventLabel(entry) {
@@ -213,7 +226,9 @@ document.addEventListener('DOMContentLoaded', function () {
         queueBody.innerHTML = queue.map(function (entry) {
             const queuedAt = entry.queued_at || entry.saved_at || '';
             const timeLabel = queuedAt ? new Date(queuedAt).toLocaleString() : '-';
-            const heatLabel = entry.heat_id ? ('Heat ' + entry.heat_id) : '-';
+            const heatLabel = entry.heat_id
+                ? ('Heat ' + entry.heat_id + (entry.requires_dual_runs && entry.run_number ? (' (Run ' + entry.run_number + ')') : ''))
+                : '-';
             const entries = resultFieldCount(entry.payload || {});
             const key = encodeURIComponent(entry.request_id || '');
             const ageState = window.ProAmOfflineQueue.ageState(entry);
@@ -426,11 +441,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 const manual = Number(data.result.manual_reconciliation_required || 0);
                 legacyQueueCount.className = 'badge ' + (manual ? 'bg-danger' : 'bg-secondary');
                 legacyQueueCount.title = manual ?
-                    (manual + ' entrie(s) require manual reconciliation') : '';
+                    (manual === 1 ? '1 entry requires manual reconciliation' : (manual + ' entries require manual reconciliation')) : '';
             }
             if (data.type === 'legacy-sync-complete') {
                 legacyQueueCount.textContent = String(data.failed || 0);
-                setStatus('<i class="bi bi-database-check"></i> Legacy drain verified ' + (data.success || 0) + ' entrie(s); ' + (data.failed || 0) + ' remain.', data.failed ? 'alert-warning' : 'alert-success');
+                const okCount = Number(data.success || 0);
+                const okUnit = okCount === 1 ? 'entry' : 'entries';
+                setStatus('<i class="bi bi-database-check"></i> Legacy drain verified ' + okCount + ' ' + okUnit + '; ' + (data.failed || 0) + ' remain.', data.failed ? 'alert-warning' : 'alert-success');
             }
         });
     }

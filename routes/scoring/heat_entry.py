@@ -238,6 +238,7 @@ def enter_heat_results(tournament_id: int, heat_id: int):
                 'name': comp.display_name,
                 'stand': heat.get_stand_for_competitor(comp_id),
                 'headshot': getattr(comp, 'headshot_filename', None),
+                'handicap_factor': float(result.handicap_factor or 0.0) if result else 0.0,
                 'existing_result': result.result_value if result else None,
                 'existing_run1': result.run1_value if result else None,
                 'existing_run2': result.run2_value if result else None,

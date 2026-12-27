@@ -2,6 +2,30 @@
 
 {% block title %}Pro Validation - {{ tournament.name }} {{ tournament.year }}{% endblock %}
 
+{% macro pro_fix_link(item) -%}
+    {%- if item.code == 'GEAR_SHARING_CONFLICT' -%}
+        <a href="{{ url_for('registration.pro_gear_manager', tournament_id=tournament.id) }}" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-wrench-adjustable me-1"></i>Fix Gear Sharing
+        </a>
+    {%- elif item.code == 'HEAT_OVERCAPACITY' -%}
+        <a href="{{ url_for('scheduling.event_list', tournament_id=tournament.id) }}" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-wrench-adjustable me-1"></i>Adjust Heats
+        </a>
+    {%- elif item.code == 'UNPAID_FEES' -%}
+        <a href="{{ url_for('reporting.fee_tracker', tournament_id=tournament.id) }}" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-cash-coin me-1"></i>Manage Fees
+        </a>
+    {%- elif item.entity_id -%}
+        <a href="{{ url_for('registration.pro_competitor_detail', tournament_id=tournament.id, competitor_id=item.entity_id) }}" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-wrench-adjustable me-1"></i>{{ 'Fix Competitor' if item.code == 'MISSING_FIELD' else 'Review Competitor' }}
+        </a>
+    {%- else -%}
+        <a href="{{ url_for('registration.pro_registration', tournament_id=tournament.id) }}" class="btn btn-sm btn-outline-warning">
+            <i class="bi bi-wrench-adjustable me-1"></i>Fix Pro Roster
+        </a>
+    {%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 <div class="container-fluid py-4">
     <div class="row mb-4">
@@ -80,14 +104,17 @@
                 <ul class="list-group list-group-flush">
                     {% for error in result.errors %}
                     <li class="list-group-item">
-                        <div class="d-flex justify-content-between align-items-start">
+                        <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                             <div>
                                 <code class="me-2">{{ error.code }}</code>
                                 {{ error.message }}
+                                {% if error.field %}
+                                <span class="badge bg-secondary ms-1">{{ error.field }}</span>
+                                {% endif %}
                             </div>
-                            {% if error.field %}
-                            <span class="badge bg-secondary">{{ error.field }}</span>
-                            {% endif %}
+                            <div class="text-nowrap">
+                                {{ pro_fix_link(error) }}
+                            </div>
                         </div>
                     </li>
                     {% endfor %}
@@ -108,14 +135,17 @@
                 <ul class="list-group list-group-flush">
                     {% for warning in result.warnings %}
                     <li class="list-group-item">
-                        <div class="d-flex justify-content-between align-items-start">
+                        <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
                             <div>
                                 <code class="me-2">{{ warning.code }}</code>
                                 {{ warning.message }}
+                                {% if warning.field %}
+                                <span class="badge bg-secondary ms-1">{{ warning.field }}</span>
+                                {% endif %}
                             </div>
-                            {% if warning.field %}
-                            <span class="badge bg-secondary">{{ warning.field }}</span>
-                            {% endif %}
+                            <div class="text-nowrap">
+                                {{ pro_fix_link(warning) }}
+                            </div>
                         </div>
                     </li>
                     {% endfor %}

@@ -104,31 +104,31 @@
     <!-- Tab Navigation -->
     <ul class="nav nav-tabs mb-4" id="setupTab" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-btn-payouts" data-bs-toggle="tab"
-                    data-bs-target="#tab-payouts" type="button" role="tab"
-                    data-tab="payouts">
-                <i class="bi bi-cash-coin me-1"></i> Prize Money
+            <button class="nav-link {{ 'active' if active_tab == 'settings' else '' }}" id="tab-btn-settings" data-bs-toggle="tab"
+                    data-bs-target="#tab-settings" type="button" role="tab"
+                    data-tab="settings" aria-selected="{{ 'true' if active_tab == 'settings' else 'false' }}">
+                <i class="bi bi-sliders me-1"></i> Dates &amp; Settings
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-btn-events" data-bs-toggle="tab"
+            <button class="nav-link {{ 'active' if active_tab == 'events' else '' }}" id="tab-btn-events" data-bs-toggle="tab"
                     data-bs-target="#tab-events" type="button" role="tab"
-                    data-tab="events">
+                    data-tab="events" aria-selected="{{ 'true' if active_tab == 'events' else 'false' }}">
                 <i class="bi bi-calendar-plus me-1"></i> Events
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-btn-wood" data-bs-toggle="tab"
+            <button class="nav-link {{ 'active' if active_tab == 'wood' else '' }}" id="tab-btn-wood" data-bs-toggle="tab"
                     data-bs-target="#tab-wood" type="button" role="tab"
-                    data-tab="wood">
+                    data-tab="wood" aria-selected="{{ 'true' if active_tab == 'wood' else 'false' }}">
                 <i class="bi bi-tools me-1"></i> Wood Specs
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-btn-settings" data-bs-toggle="tab"
-                    data-bs-target="#tab-settings" type="button" role="tab"
-                    data-tab="settings">
-                <i class="bi bi-sliders me-1"></i> Dates &amp; Settings
+            <button class="nav-link {{ 'active' if active_tab == 'payouts' else '' }}" id="tab-btn-payouts" data-bs-toggle="tab"
+                    data-bs-target="#tab-payouts" type="button" role="tab"
+                    data-tab="payouts" aria-selected="{{ 'true' if active_tab == 'payouts' else 'false' }}">
+                <i class="bi bi-cash-coin me-1"></i> Prize Money
             </button>
         </li>
     </ul>
@@ -138,7 +138,7 @@
         <!-- ═══════════════════════════════════════════════════════════════
              TAB 0: PRIZE MONEY
              ═══════════════════════════════════════════════════════════════ -->
-        <div class="tab-pane fade" id="tab-payouts" role="tabpanel">
+        <div class="tab-pane fade {{ 'show active' if active_tab == 'payouts' else '' }}" id="tab-payouts" role="tabpanel">
 
           {# ── header row ──────────────────────────────────────────────── #}
           <div class="d-flex align-items-start gap-3 mb-4 flex-wrap">
@@ -524,7 +524,7 @@
         <!-- ═══════════════════════════════════════════════════════════════
              TAB 1: EVENTS
              ═══════════════════════════════════════════════════════════════ -->
-        <div class="tab-pane fade" id="tab-events" role="tabpanel">
+        <div class="tab-pane fade {{ 'show active' if active_tab == 'events' else '' }}" id="tab-events" role="tabpanel">
 
             <form method="POST" action="{{ url_for('scheduling.setup_events', tournament_id=tournament.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -785,7 +785,7 @@
         <!-- ═══════════════════════════════════════════════════════════════
              TAB 2: WOOD SPECS
              ═══════════════════════════════════════════════════════════════ -->
-        <div class="tab-pane fade" id="tab-wood" role="tabpanel">
+        <div class="tab-pane fade {{ 'show active' if active_tab == 'wood' else '' }}" id="tab-wood" role="tabpanel">
 
             <div class="d-flex align-items-end justify-content-between mb-4 flex-wrap gap-3">
                 <div>
@@ -1181,7 +1181,7 @@
         <!-- ═══════════════════════════════════════════════════════════════
              TAB 3: DATES & SETTINGS
              ═══════════════════════════════════════════════════════════════ -->
-        <div class="tab-pane fade" id="tab-settings" role="tabpanel">
+        <div class="tab-pane fade {{ 'show active' if active_tab == 'settings' else '' }}" id="tab-settings" role="tabpanel">
 
             <div class="row">
                 <div class="col-lg-6">
@@ -1264,14 +1264,16 @@
     </div><!-- /tab-content -->
 
 </div>
+{% endblock %}
 
 {% block extra_js %}
 <script>
 (function () {
     // Activate the correct tab from ?tab= query param
     var params = new URLSearchParams(window.location.search);
-    var target = params.get('tab') || 'payouts';
-    var btn = document.querySelector('#setupTab button[data-tab="' + target + '"]');
+    var target = params.get('tab') || 'settings';
+    var btn = document.querySelector('#setupTab button[data-tab="' + target + '"]')
+        || document.querySelector('#setupTab button[data-tab="settings"]');
     if (btn) {
         bootstrap.Tab.getOrCreateInstance(btn).show();
     }
@@ -1369,14 +1371,6 @@
             this.innerHTML = visible ? '<i class="bi bi-list-ul"></i>' : '<i class="bi bi-chevron-up"></i>';
         });
     });
-
-    // ── Confirm on clear / delete forms ──────────────────────────────────
-    document.querySelectorAll('form[data-confirm]').forEach(function (f) {
-        f.addEventListener('submit', function (e) {
-            if (!confirm(f.dataset.confirm)) e.preventDefault();
-        });
-    });
 })();
 </script>
-{% endblock %}
 {% endblock %}

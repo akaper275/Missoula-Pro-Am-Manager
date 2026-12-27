@@ -4,6 +4,7 @@ Registration routes for uploading and managing competitor entries.
 import json
 import logging
 import os
+import re
 
 from flask import (
     Blueprint,
@@ -17,6 +18,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
+from markupsafe import Markup, escape
 
 import strings as text
 from database import db
@@ -1327,16 +1329,86 @@ def pro_gear_auto_partners(tournament_id):
     return redirect(url_for('registration.pro_gear_manager', tournament_id=tournament_id))
 
 
+def _highlight_gear_details(
+    details_text: str,
+    proposed_gear_map: dict | None,
+    event_labels: dict | None,
+) -> Markup:
+    """Safely highlight matched partner names and event keywords in free-text gear details."""
+    text_str = str(details_text or '')
+    if not text_str:
+        return Markup('')
+
+    raw_terms: list[str] = []
+    labels = event_labels or {}
+    for key, partner_val in (proposed_gear_map or {}).items():
+        val = str(partner_val or '').strip()
+        for prefix in ('USING:', 'using:', 'group:', 'GROUP:'):
+            if val.startswith(prefix):
+                val = val[len(prefix):].strip()
+        for part in re.split(r'[,&/]+', val):
+            part = part.strip()
+            if len(part) >= 3:
+                raw_terms.append(part)
+
+        key_str = str(key or '').strip()
+        if key_str.startswith('category:'):
+            cat = key_str.split(':', 1)[1].strip()
+            if len(cat) >= 3:
+                raw_terms.append(cat)
+        label = str(labels.get(key_str, '') or '').strip()
+        if len(label) >= 3:
+            raw_terms.append(label)
+            base_label = re.sub(r'\s*\([^)]*\)\s*$', '', label).strip()
+            if len(base_label) >= 3:
+                raw_terms.append(base_label)
+
+    deduped: dict[str, str] = {}
+    for term in raw_terms:
+        deduped.setdefault(term.casefold(), term)
+    ordered_terms = sorted(deduped.values(), key=len, reverse=True)
+    if not ordered_terms:
+        return Markup(escape(text_str))
+
+    pattern = re.compile('|'.join(re.escape(t) for t in ordered_terms), re.IGNORECASE)
+    parts: list[Markup] = []
+    last = 0
+    for match in pattern.finditer(text_str):
+        start, end = match.span()
+        if start > last:
+            parts.append(Markup(escape(text_str[last:start])))
+        parts.append(
+            Markup('<mark class="px-1 rounded">')
+            + Markup(escape(match.group(0)))
+            + Markup('</mark>')
+        )
+        last = end
+    if last < len(text_str):
+        parts.append(Markup(escape(text_str[last:])))
+    return Markup('').join(parts)
+
+
 @registration_bp.route('/<int:tournament_id>/pro/gear-sharing/parse-review')
 def pro_gear_parse_review(tournament_id):
     """Show proposed gear-sharing parse results for review before committing."""
     tournament = db.get_or_404(Tournament, tournament_id)
     from services.gear_sharing import build_parse_review
     rows = build_parse_review(tournament)
+    for row in rows:
+        row['highlighted_details_html'] = _highlight_gear_details(
+            row.get('details_text', ''),
+            row.get('proposed_gear_map', {}),
+            row.get('event_labels', {}),
+        )
+    pro_competitor_names = sorted({
+        c.display_name
+        for c in ProCompetitor.query.filter_by(tournament_id=tournament_id, status='active').all()
+    })
     return render_template(
         'pro/gear_parse_review.html',
         tournament=tournament,
         rows=rows,
+        pro_competitor_names=pro_competitor_names,
     )
 
 
@@ -1362,14 +1434,23 @@ def pro_gear_parse_confirm(tournament_id):
             field_name = f'confirm_{comp.id}'
             if request.form.get(field_name) != 'on':
                 continue
+            edited_map = {}
+            for key, default_partner in row['proposed_gear_map'].items():
+                override_field = f'gear_partner_{comp.id}_{key}'
+                if override_field in request.form:
+                    edited_val = (request.form.get(override_field) or '').strip()
+                    if edited_val:
+                        edited_map[key] = edited_val
+                else:
+                    edited_map[key] = default_partner
             old_gear = comp.get_gear_sharing()
             # Merge proposed gear into existing map (don't wipe existing entries).
             merged = dict(old_gear)
-            merged.update(row['proposed_gear_map'])
+            merged.update(edited_map)
             comp.gear_sharing = json.dumps(merged)
             sync_all_gear_for_competitor(comp, pro_comps_by_norm, old_gear=old_gear)
             log_action('gear_parse_confirmed', 'pro_competitor', comp.id, {
-                'proposed': row['proposed_gear_map'],
+                'proposed': edited_map,
             })
             confirmed += 1
 

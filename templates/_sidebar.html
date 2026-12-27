@@ -57,7 +57,8 @@
     <!-- ── SCROLLABLE BODY ────────────────────────────── -->
     <div class="sb-body flex-grow-1" style="overflow-y:auto; overflow-x:hidden; padding:0.4rem 0 1rem;">
 
-        <!-- Overview (always visible) -->
+        {% if current_user.is_judge %}
+        <!-- Overview (judges & admins) -->
         <a href="{{ url_for('main.tournament_detail', tournament_id=tournament.id) }}"
            class="nav-link {{ 'active' if request.endpoint == 'main.tournament_detail' else '' }}"
            {% if request.endpoint == 'main.tournament_detail' %}aria-current="page"{% endif %}
@@ -65,14 +66,18 @@
             <i class="bi bi-grid-3x3-gap sb-icon"></i>
             <span class="sb-text ms-2">Overview</span>
         </a>
+        {% endif %}
 
         <!-- ── 1. SHOW ENTRIES ───────────────────────── -->
-        <button class="sb-group-toggle" data-group="sb-entries" title="Competitors">
+        {% if current_user.can_register %}
+        <button class="sb-group-toggle" type="button" data-group="sb-entries"
+                aria-expanded="false" aria-controls="sb-entries" title="Competitors">
             <i class="bi bi-person-lines-fill sb-icon" style="font-size:0.9rem;"></i>
             <span class="sb-text ms-2">Competitors</span>
             <i class="bi bi-chevron-down sb-chevron sb-text"></i>
         </button>
         <div id="sb-entries" class="sb-group-body">
+            {% if current_user.is_judge %}
             <a href="{{ url_for('main.college_dashboard', tournament_id=tournament.id) }}"
                class="nav-link {{ 'active' if request.endpoint == 'main.college_dashboard' else '' }}"
                {% if request.endpoint == 'main.college_dashboard' %}aria-current="page"{% endif %}
@@ -80,6 +85,7 @@
                 <i class="bi bi-mortarboard sb-icon"></i>
                 <span class="sb-text ms-2">College Day</span>
             </a>
+            {% endif %}
             <a href="{{ url_for('registration.college_registration', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child {{ 'active' if request.endpoint == 'registration.college_registration' else '' }}"
                {% if request.endpoint == 'registration.college_registration' %}aria-current="page"{% endif %}
@@ -87,6 +93,7 @@
                 <i class="bi bi-people sb-icon"></i>
                 <span class="sb-text ms-2">College Operations</span>
             </a>
+            {% if current_user.is_judge %}
             <a href="{{ url_for('main.pro_dashboard', tournament_id=tournament.id) }}"
                class="nav-link {{ 'active' if request.endpoint == 'main.pro_dashboard' else '' }}"
                {% if request.endpoint == 'main.pro_dashboard' %}aria-current="page"{% endif %}
@@ -101,6 +108,8 @@
                 <i class="bi bi-person-plus sb-icon"></i>
                 <span class="sb-text ms-2">Pro Operations</span>
             </a>
+            {% endif %}
+            {% if current_user.can_manage_fees %}
             <a href="{{ url_for('reporting.pro_event_fees', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child {{ 'active' if request.endpoint == 'reporting.pro_event_fees' else '' }}"
                {% if request.endpoint == 'reporting.pro_event_fees' %}aria-current="page"{% endif %}
@@ -115,6 +124,8 @@
                 <i class="bi bi-receipt sb-icon"></i>
                 <span class="sb-text ms-2">Fee Tracker</span>
             </a>
+            {% endif %}
+            {% if current_user.is_admin %}
             <a href="{{ url_for('reporting.ala_membership_report', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child {{ 'active' if request.endpoint in ('reporting.ala_membership_report', 'reporting.ala_membership_report_pdf') else '' }}"
                {% if request.endpoint == 'reporting.ala_membership_report' %}aria-current="page"{% endif %}
@@ -122,15 +133,20 @@
                 <i class="bi bi-card-checklist sb-icon"></i>
                 <span class="sb-text ms-2">ALA Report</span>
             </a>
+            {% endif %}
         </div>
+        {% endif %}
 
         <!-- ── 2. SHOW CONFIGURATION ─────────────────── -->
-        <button class="sb-group-toggle" data-group="sb-config" title="Setup">
+        {% if current_user.can_schedule or current_user.is_judge %}
+        <button class="sb-group-toggle" type="button" data-group="sb-config"
+                aria-expanded="false" aria-controls="sb-config" title="Setup">
             <i class="bi bi-sliders sb-icon" style="font-size:0.9rem;"></i>
             <span class="sb-text ms-2">Setup</span>
             <i class="bi bi-chevron-down sb-chevron sb-text"></i>
         </button>
         <div id="sb-config" class="sb-group-body">
+            {% if current_user.can_schedule %}
             <a href="{{ url_for('scheduling.setup_events', tournament_id=tournament.id) }}"
                class="nav-link {{ 'active' if request.endpoint == 'scheduling.setup_events' else '' }}"
                {% if request.endpoint == 'scheduling.setup_events' %}aria-current="page"{% endif %}
@@ -152,6 +168,8 @@
                 <i class="bi bi-shield-check sb-icon"></i>
                 <span class="sb-text ms-2">Preflight Check</span>
             </a>
+            {% endif %}
+            {% if current_user.is_judge %}
             <a href="{{ url_for('woodboss.report', tid=tournament.id) }}"
                class="nav-link {{ 'active' if request.endpoint in ('woodboss.report', 'woodboss.config_form', 'woodboss.lottery', 'woodboss.history') else '' }}"
                {% if request.endpoint in ('woodboss.report', 'woodboss.config_form', 'woodboss.lottery', 'woodboss.history') %}aria-current="page"{% endif %}
@@ -159,15 +177,35 @@
                 <i class="bi bi-tools sb-icon"></i>
                 <span class="sb-text ms-2">Virtual Woodboss</span>
             </a>
+            <a href="{{ url_for('strathmark.status') }}"
+               class="nav-link {{ 'active' if request.endpoint == 'strathmark.status' else '' }}"
+               {% if request.endpoint == 'strathmark.status' %}aria-current="page"{% endif %}
+               title="STRATHMARK Sync Status"
+               style="display:flex; align-items:center;">
+                <i class="bi bi-cloud-check sb-icon"></i>
+                <span class="sb-text ms-2">STRATHMARK Sync</span>
+                {% if shadow_outbox_failed > 0 %}
+                <span class="badge rounded-pill bg-danger ms-auto" style="font-size:0.62rem; padding:2px 6px; flex-shrink:0;"
+                      title="{{ shadow_outbox_failed }} failed outbox item(s)">{{ shadow_outbox_failed }}</span>
+                {% elif shadow_outbox_pending > 0 %}
+                <span class="badge rounded-pill bg-warning text-dark ms-auto" style="font-size:0.62rem; padding:2px 6px; flex-shrink:0;"
+                      title="{{ shadow_outbox_pending }} pending outbox item(s)">{{ shadow_outbox_pending }}</span>
+                {% endif %}
+            </a>
+            {% endif %}
         </div>
+        {% endif %}
 
         <!-- ── 3. RUN SHOW ────────────────────────────── -->
-        <button class="sb-group-toggle" data-group="sb-scoring" title="Run Show">
+        {% if current_user.can_schedule or current_user.can_score %}
+        <button class="sb-group-toggle" type="button" data-group="sb-scoring"
+                aria-expanded="false" aria-controls="sb-scoring" title="Run Show">
             <i class="bi bi-pencil-square sb-icon" style="font-size:0.9rem;"></i>
             <span class="sb-text ms-2">Run Show</span>
             <i class="bi bi-chevron-down sb-chevron sb-text"></i>
         </button>
         <div id="sb-scoring" class="sb-group-body">
+            {% if current_user.can_schedule %}
             <a href="{{ url_for('scheduling.event_list', tournament_id=tournament.id) }}?tab=build"
                class="nav-link {{ 'active' if request.endpoint == 'scheduling.event_list' and request.args.get('tab', 'build') == 'build' else '' }}"
                {% if request.endpoint == 'scheduling.event_list' and request.args.get('tab', 'build') == 'build' %}aria-current="page"{% endif %}
@@ -183,16 +221,20 @@
                style="display:flex; align-items:center;">
                 <i class="bi bi-mortarboard sb-icon"></i>
                 <span class="sb-text ms-2">Friday Operations</span>
-                {% if unscored_heats > 0 %}
-                <span class="badge rounded-pill ms-auto" style="background:var(--sx-amber); color:#fff; font-size:0.62rem; padding:2px 6px; flex-shrink:0;">{{ unscored_heats }}</span>
+                {% if unscored_college_heats > 0 %}
+                <span class="badge rounded-pill ms-auto" style="background:var(--sx-amber); color:#fff; font-size:0.62rem; padding:2px 6px; flex-shrink:0;">{{ unscored_college_heats }}</span>
                 {% endif %}
             </a>
             <a href="{{ url_for('scheduling.event_list', tournament_id=tournament.id) }}?tab=saturday"
                class="nav-link {{ 'active' if request.endpoint == 'scheduling.event_list' and request.args.get('tab') == 'saturday' else '' }}"
                {% if request.endpoint == 'scheduling.event_list' and request.args.get('tab') == 'saturday' %}aria-current="page"{% endif %}
-               title="Saturday Operations">
+               title="Saturday Operations"
+               style="display:flex; align-items:center;">
                 <i class="bi bi-trophy sb-icon"></i>
                 <span class="sb-text ms-2">Saturday Operations</span>
+                {% if unscored_pro_heats > 0 %}
+                <span class="badge rounded-pill ms-auto" style="background:var(--sx-amber); color:#fff; font-size:0.62rem; padding:2px 6px; flex-shrink:0;">{{ unscored_pro_heats }}</span>
+                {% endif %}
             </a>
             <a href="{{ url_for('scheduling.heat_sheets', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child {{ 'active' if request.endpoint == 'scheduling.heat_sheets' else '' }}"
@@ -208,13 +250,16 @@
                 <i class="bi bi-printer-fill sb-icon"></i>
                 <span class="sb-text ms-2">Print Hub</span>
             </a>
+            {% endif %}
+            {% if current_user.can_report %}
             <a href="{{ url_for('reporting.export_video_judge_workbook', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child"
                title="Video Judge Workbook (.xlsx)">
                 <i class="bi bi-file-earmark-spreadsheet sb-icon"></i>
                 <span class="sb-text ms-2">Video Judge Workbook</span>
             </a>
-            {% if tournament.events.filter_by(stand_type='saw_hand').first() %}
+            {% endif %}
+            {% if current_user.can_schedule and sidebar_has_saw_hand %}
             <a href="{{ url_for('scheduling.saw_blocks_status', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child {{ 'active' if request.endpoint == 'scheduling.saw_blocks_status' else '' }}"
                {% if request.endpoint == 'scheduling.saw_blocks_status' %}aria-current="page"{% endif %}
@@ -223,6 +268,7 @@
                 <span class="sb-text ms-2">Saw Block Status</span>
             </a>
             {% endif %}
+            {% if current_user.can_schedule %}
             <a href="{{ url_for('scheduling.birling_index', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child {{ 'active' if request.endpoint == 'scheduling.birling_index' else '' }}"
                {% if request.endpoint == 'scheduling.birling_index' %}aria-current="page"{% endif %}
@@ -230,6 +276,7 @@
                 <i class="bi bi-diagram-3 sb-icon"></i>
                 <span class="sb-text ms-2">Birling Brackets</span>
             </a>
+            {% endif %}
             <a href="{{ url_for('portal.kiosk', tournament_id=tournament.id) }}"
                class="nav-link sidebar-child" target="_blank" rel="noopener"
                title="Kiosk Display">
@@ -237,9 +284,12 @@
                 <span class="sb-text ms-2">Kiosk Display <i class="bi bi-box-arrow-up-right" style="font-size:0.65rem; opacity:0.5;"></i></span>
             </a>
         </div>
+        {% endif %}
 
         <!-- ── 4. RESULTS ────────────────────────────── -->
-        <button class="sb-group-toggle" data-group="sb-results" title="Results">
+        {% if current_user.can_report %}
+        <button class="sb-group-toggle" type="button" data-group="sb-results"
+                aria-expanded="false" aria-controls="sb-results" title="Results">
             <i class="bi bi-bar-chart-fill sb-icon" style="font-size:0.9rem;"></i>
             <span class="sb-text ms-2">Results</span>
             <i class="bi bi-chevron-down sb-chevron sb-text"></i>
@@ -259,6 +309,7 @@
                 <i class="bi bi-bar-chart sb-icon"></i>
                 <span class="sb-text ms-2">College Standings</span>
             </a>
+            {% if current_user.can_manage_payouts %}
             <a href="{{ url_for('scoring.tournament_payout_manager', tournament_id=tournament.id) }}"
                class="nav-link {{ 'active' if request.endpoint == 'scoring.tournament_payout_manager' else '' }}"
                {% if request.endpoint == 'scoring.tournament_payout_manager' %}aria-current="page"{% endif %}
@@ -266,6 +317,7 @@
                 <i class="bi bi-cash-coin sb-icon"></i>
                 <span class="sb-text ms-2">Configure Payouts</span>
             </a>
+            {% endif %}
             <a href="{{ url_for('reporting.pro_payout_summary', tournament_id=tournament.id) }}"
                class="nav-link {{ 'active' if request.endpoint == 'reporting.pro_payout_summary' else '' }}"
                {% if request.endpoint == 'reporting.pro_payout_summary' %}aria-current="page"{% endif %}
@@ -274,10 +326,12 @@
                 <span class="sb-text ms-2">Pro Payouts</span>
             </a>
         </div>
+        {% endif %}
 
         <!-- ── ADMIN (admin-only) ─────────────────────── -->
         {% if current_user.is_authenticated and current_user.is_admin %}
-        <button class="sb-group-toggle" data-group="sb-admin" title="Admin">
+        <button class="sb-group-toggle" type="button" data-group="sb-admin"
+                aria-expanded="false" aria-controls="sb-admin" title="Admin">
             <i class="bi bi-gear-fill sb-icon" style="font-size:0.9rem;"></i>
             <span class="sb-text ms-2">Admin</span>
             <i class="bi bi-chevron-down sb-chevron sb-text"></i>
@@ -311,12 +365,21 @@
 
     <!-- ── BOTTOM BACK LINK ───────────────────────────── -->
     <div style="flex-shrink:0; border-top:1px solid var(--sx-border); padding:0.25rem 0 0.35rem;">
+        {% if current_user.is_judge %}
         <a href="{{ url_for('main.judge_dashboard') }}"
            class="nav-link" style="color:var(--sx-text-3); font-size:0.80rem;"
            title="All Tournaments">
             <i class="bi bi-arrow-left sb-icon" style="color:var(--sx-text-3);"></i>
             <span class="sb-text ms-2">All Tournaments</span>
         </a>
+        {% else %}
+        <a href="{{ url_for('main.index') }}"
+           class="nav-link" style="color:var(--sx-text-3); font-size:0.80rem;"
+           title="Home">
+            <i class="bi bi-arrow-left sb-icon" style="color:var(--sx-text-3);"></i>
+            <span class="sb-text ms-2">Home</span>
+        </a>
+        {% endif %}
     </div>
 
 </nav>
@@ -476,6 +539,7 @@
         if (!body || !toggle) return;
         body.classList.toggle('open', open);
         toggle.classList.toggle('open', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
     /* Init */
