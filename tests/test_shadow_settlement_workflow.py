@@ -971,6 +971,139 @@ def test_stale_worker_after_lease_reclaim_failure_cannot_overwrite_backoff():
         drop_test_db(db_handle)
 
 
+def test_phase3_concurrent_reclaim_preserves_worker_b_lease_and_enforces_lock():
+    from sqlalchemy import event as sa_event
+    from sqlalchemy import text as sa_text
+
+    from models import User
+    from tests.db_test_utils import create_test_app, drop_test_db
+
+    app, db_handle = create_test_app()
+    in_phase3 = [False]
+    phase3_for_update_calls = []
+    phase3_sql = []
+
+    def on_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if in_phase3[0]:
+            phase3_sql.append(statement)
+
+    try:
+        with app.app_context():
+            issuer = User(username="phase3_toctou_issuer", role="admin")
+            issuer.set_password("isolated-phase3-toctou")
+            db.session.add(issuer)
+            db.session.flush()
+            _tournament, event, results, run, _actor = _seed_issued_shadow_run(
+                db.session,
+                issuer,
+            )
+            results[0].status = "completed"
+            results[0].result_value = 41.3
+            results[1].status = "dnf"
+            capture_shadow_outcome_revisions(event, actor_id=issuer.id)
+            outbox_id = run.settlement_outbox[-1].id
+            db.session.commit()
+
+            worker_b_next_attempt = utc_now_naive() + timedelta(seconds=15)
+            query_cls = type(ShadowSettlementOutbox.query)
+            orig_with_for_update = query_cls.with_for_update
+
+            def tracked_with_for_update(self, *args, **kwargs):
+                if in_phase3[0]:
+                    phase3_for_update_calls.append((args, kwargs))
+                return orig_with_for_update(self, *args, **kwargs)
+
+            class ConcurrentReclaimWorkerAClient:
+                def apply_outcome(self, _run, _actor, _payload):
+                    # Simulate Worker A's lease expiring during HTTP and Worker B
+                    # committing a concurrent Phase 1 reclaim before Worker A's
+                    # Phase 3 reload runs.
+                    with db.engine.begin() as conn:
+                        conn.execute(
+                            sa_text(
+                                "UPDATE shadow_settlement_outbox "
+                                "SET lease_token = :token, "
+                                "    attempt_count = :attempts, "
+                                "    delivery_status = :status, "
+                                "    lease_expires_at = :expires, "
+                                "    next_attempt_at = :next_attempt "
+                                "WHERE id = :id"
+                            ),
+                            {
+                                "token": "worker-b-token",
+                                "attempts": 2,
+                                "status": "pending",
+                                "expires": utc_now_naive() + timedelta(seconds=30),
+                                "next_attempt": worker_b_next_attempt,
+                                "id": outbox_id,
+                            },
+                        )
+                    in_phase3[0] = True
+                    return {"outcome": {"status": "recorded"}}
+
+            sa_event.listen(db.engine, "before_cursor_execute", on_sql)
+            try:
+                with patch.object(query_cls, "with_for_update", tracked_with_for_update):
+                    race_result = deliver_shadow_settlement_outbox(
+                        client=ConcurrentReclaimWorkerAClient(),
+                        limit=1,
+                        commit=True,
+                    )
+                    in_phase3[0] = False
+
+                    assert race_result.attempted == 1
+                    assert race_result.recorded == 0
+                    assert race_result.retryable_failed == 0
+                    assert len(phase3_for_update_calls) >= 1
+
+                    row_after_race = db.session.get(ShadowSettlementOutbox, outbox_id)
+                    assert row_after_race.lease_token == "worker-b-token"
+                    assert row_after_race.attempt_count == 2
+                    assert row_after_race.delivery_status == "pending"
+                    assert row_after_race.next_attempt_at == worker_b_next_attempt
+                    assert row_after_race.delivered_at is None
+
+                    # Also verify that an uncontested Phase 3 completion acquires
+                    # with_for_update() and enforces the atomic lease_token predicate.
+                    row_after_race.lease_expires_at = utc_now_naive() - timedelta(seconds=10)
+                    row_after_race.next_attempt_at = None
+                    db.session.commit()
+                    db.session.expunge_all()
+                    phase3_for_update_calls.clear()
+                    phase3_sql.clear()
+
+                    class UncontestedClient:
+                        def apply_outcome(self, _run, _actor, _payload):
+                            in_phase3[0] = True
+                            return {"outcome": {"status": "recorded"}}
+
+                    clean_result = deliver_shadow_settlement_outbox(
+                        client=UncontestedClient(),
+                        limit=1,
+                        commit=True,
+                    )
+                    in_phase3[0] = False
+
+                    assert clean_result.recorded == 1
+                    assert len(phase3_for_update_calls) >= 1
+                    phase3_updates = [
+                        stmt
+                        for stmt in phase3_sql
+                        if stmt.lstrip().upper().startswith("UPDATE SHADOW_SETTLEMENT_OUTBOX")
+                    ]
+                    assert len(phase3_updates) == 1
+                    update_sql = phase3_updates[0].lower()
+                    assert "lease_token =" in update_sql
+                    assert "delivery_status !=" in update_sql
+            finally:
+                sa_event.remove(db.engine, "before_cursor_execute", on_sql)
+
+            db.session.remove()
+            db.engine.dispose()
+    finally:
+        drop_test_db(db_handle)
+
+
 def test_http_timeout_failure_computes_retry_backoff_from_post_http_time():
     from datetime import datetime
 

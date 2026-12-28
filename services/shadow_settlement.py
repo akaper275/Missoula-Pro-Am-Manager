@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, or_
+from sqlalchemy import and_, exists, or_, update
 from sqlalchemy.orm import aliased
 
 from database import db
@@ -556,30 +556,69 @@ def deliver_shadow_settlement_outbox(
         except ShadowAdapterError as exc:
             delivery_error = exc
 
-        reloaded = db.session.get(
-            ShadowSettlementOutbox,
-            row_id,
-            populate_existing=True,
+        reloaded = (
+            ShadowSettlementOutbox.query.filter_by(id=row_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
         )
         if reloaded is not None:
             if reloaded.delivery_status == "recorded":
                 if reloaded.lease_token == claim_token:
-                    reloaded.lease_token = None
-                    reloaded.lease_expires_at = None
+                    db.session.execute(
+                        update(ShadowSettlementOutbox)
+                        .where(
+                            ShadowSettlementOutbox.id == row_id,
+                            ShadowSettlementOutbox.delivery_status == "recorded",
+                            ShadowSettlementOutbox.lease_token == claim_token,
+                        )
+                        .values(lease_token=None, lease_expires_at=None)
+                        .execution_options(synchronize_session=False)
+                    )
+                    db.session.expire(reloaded)
             elif reloaded.lease_token == claim_token:
-                reloaded.lease_token = None
-                reloaded.lease_expires_at = None
                 if delivery_error is not None:
-                    reloaded.delivery_status = "retryable-failed"
-                    reloaded.next_attempt_at = utc_now_naive() + timedelta(
+                    next_attempt = utc_now_naive() + timedelta(
                         seconds=_retry_delay_seconds(reloaded.attempt_count)
                     )
-                    failed += 1
+                    update_result = db.session.execute(
+                        update(ShadowSettlementOutbox)
+                        .where(
+                            ShadowSettlementOutbox.id == row_id,
+                            ShadowSettlementOutbox.lease_token == claim_token,
+                            ShadowSettlementOutbox.delivery_status != "recorded",
+                        )
+                        .values(
+                            lease_token=None,
+                            lease_expires_at=None,
+                            delivery_status="retryable-failed",
+                            next_attempt_at=next_attempt,
+                        )
+                        .execution_options(synchronize_session=False)
+                    )
+                    if (getattr(update_result, "rowcount", 0) or 0) > 0:
+                        failed += 1
+                    db.session.expire(reloaded)
                 else:
-                    reloaded.delivery_status = "recorded"
-                    reloaded.delivered_at = utc_now_naive()
-                    reloaded.next_attempt_at = None
-                    recorded += 1
+                    update_result = db.session.execute(
+                        update(ShadowSettlementOutbox)
+                        .where(
+                            ShadowSettlementOutbox.id == row_id,
+                            ShadowSettlementOutbox.lease_token == claim_token,
+                            ShadowSettlementOutbox.delivery_status != "recorded",
+                        )
+                        .values(
+                            lease_token=None,
+                            lease_expires_at=None,
+                            delivery_status="recorded",
+                            delivered_at=utc_now_naive(),
+                            next_attempt_at=None,
+                        )
+                        .execution_options(synchronize_session=False)
+                    )
+                    if (getattr(update_result, "rowcount", 0) or 0) > 0:
+                        recorded += 1
+                    db.session.expire(reloaded)
 
         if commit:
             db.session.commit()
