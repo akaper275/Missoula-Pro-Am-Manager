@@ -566,14 +566,12 @@ def deliver_shadow_settlement_outbox(
                 if reloaded.lease_token == claim_token:
                     reloaded.lease_token = None
                     reloaded.lease_expires_at = None
-            elif reloaded.lease_token == claim_token or (
-                reloaded.lease_token is None and reloaded.delivery_status != "recorded"
-            ):
+            elif reloaded.lease_token == claim_token:
                 reloaded.lease_token = None
                 reloaded.lease_expires_at = None
                 if delivery_error is not None:
                     reloaded.delivery_status = "retryable-failed"
-                    reloaded.next_attempt_at = claim_now + timedelta(
+                    reloaded.next_attempt_at = utc_now_naive() + timedelta(
                         seconds=_retry_delay_seconds(reloaded.attempt_count)
                     )
                     failed += 1

@@ -909,6 +909,119 @@ def test_postgres_delivery_holds_no_row_lock_or_open_tx_across_http():
         drop_test_db(db_handle)
 
 
+def test_stale_worker_after_lease_reclaim_failure_cannot_overwrite_backoff():
+    from models import User
+    from tests.db_test_utils import create_test_app, drop_test_db
+
+    app, db_handle = create_test_app()
+    worker_b_snapshot = {}
+
+    try:
+        with app.app_context():
+            issuer = User(username="stale_race_issuer", role="admin")
+            issuer.set_password("isolated-stale-race")
+            db.session.add(issuer)
+            db.session.flush()
+            _tournament, event, results, run, _actor = _seed_issued_shadow_run(
+                db.session,
+                issuer,
+            )
+            results[0].status = "completed"
+            results[0].result_value = 41.3
+            results[1].status = "dnf"
+            capture_shadow_outcome_revisions(event, actor_id=issuer.id)
+            outbox_id = run.settlement_outbox[-1].id
+            db.session.commit()
+
+            class StaleWorkerAClient:
+                def apply_outcome(self, _run, _actor, _payload):
+                    row = db.session.get(ShadowSettlementOutbox, outbox_id)
+                    row.lease_expires_at = utc_now_naive() - timedelta(seconds=60)
+                    db.session.commit()
+                    db.session.expunge_all()
+
+                    class FailingWorkerBClient:
+                        def apply_outcome(self, _r, _a, _p):
+                            raise ShadowRemoteUnavailable("worker B failed")
+
+                    worker_b_snapshot["result"] = deliver_shadow_settlement_outbox(
+                        client=FailingWorkerBClient(),
+                        limit=1,
+                        commit=True,
+                    )
+                    reclaimed = db.session.get(ShadowSettlementOutbox, outbox_id)
+                    worker_b_snapshot["next_attempt_at"] = reclaimed.next_attempt_at
+                    worker_b_snapshot["attempt_count"] = reclaimed.attempt_count
+                    db.session.expunge_all()
+                    raise ShadowRemoteUnavailable("stale worker A timed out")
+
+            stale_result = deliver_shadow_settlement_outbox(
+                client=StaleWorkerAClient(),
+                limit=1,
+                commit=True,
+            )
+            final_row = db.session.get(ShadowSettlementOutbox, outbox_id)
+            assert worker_b_snapshot["result"].retryable_failed == 1
+            assert worker_b_snapshot["attempt_count"] == 2
+            assert stale_result.retryable_failed == 0
+            assert final_row.next_attempt_at == worker_b_snapshot["next_attempt_at"]
+            db.session.remove()
+            db.engine.dispose()
+    finally:
+        drop_test_db(db_handle)
+
+
+def test_http_timeout_failure_computes_retry_backoff_from_post_http_time():
+    from datetime import datetime
+
+    from models import User
+    from tests.db_test_utils import create_test_app, drop_test_db
+
+    app, db_handle = create_test_app()
+    t0 = datetime(2027, 5, 8, 12, 0, 0)
+    clock = [t0]
+
+    try:
+        with app.app_context():
+            issuer = User(username="timeout_backoff_issuer", role="admin")
+            issuer.set_password("isolated-timeout-backoff")
+            db.session.add(issuer)
+            db.session.flush()
+            _tournament, event, results, run, _actor = _seed_issued_shadow_run(
+                db.session,
+                issuer,
+            )
+            results[0].status = "completed"
+            results[0].result_value = 41.3
+            results[1].status = "dnf"
+            capture_shadow_outcome_revisions(event, actor_id=issuer.id)
+            outbox_id = run.settlement_outbox[-1].id
+            db.session.commit()
+
+            class TimeoutClient:
+                def apply_outcome(self, _run, _actor, _payload):
+                    clock[0] = t0 + timedelta(seconds=6)
+                    raise ShadowRemoteUnavailable("HTTP request timed out after 6s")
+
+            with patch("services.shadow_settlement.utc_now_naive", side_effect=lambda: clock[0]):
+                result = deliver_shadow_settlement_outbox(
+                    client=TimeoutClient(),
+                    limit=10,
+                    commit=True,
+                )
+
+            row = db.session.get(ShadowSettlementOutbox, outbox_id)
+            assert result.attempted == 1
+            assert result.retryable_failed == 1
+            assert result.remaining_eligible == 0
+            assert row.attempt_count == 1
+            assert row.next_attempt_at > clock[0]
+            db.session.remove()
+            db.engine.dispose()
+    finally:
+        drop_test_db(db_handle)
+
+
 def test_scoring_routes_never_drain_remote_outbox_inline(
     issued_shadow_run,
     auth_client,
