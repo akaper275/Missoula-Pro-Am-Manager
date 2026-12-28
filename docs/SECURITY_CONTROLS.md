@@ -23,6 +23,15 @@ synthetic data. Require green dependency, database and recovery checks.
 Keep the previous image available for rollback. This source change alone
 does not establish the runtime of an existing deployment.
 
+The `pip-audit` CI job temporarily ignores two unpatched upstream advisories
+(`fixed_in: []`) on the latest PyPI releases: `CVE-2026-92786`
+(`GHSA-fhjh-xqqj-cjf5` in `lightgbm` 4.7.0, SHAP text-model parsing) and
+`CVE-2026-137940` (`GHSA-rr9w-vmjp-9cg9` in `Pillow` 13.0.0, `ImageMath`
+`INT32_MIN` TIFF division). Missoula does not invoke `lightgbm` SHAP
+text-model parsing or `Pillow.ImageMath` on untrusted TIFF inputs, so these
+exceptions are safe until patched upstream releases ship and the flags are
+removed from `.github/workflows/ci.yml`.
+
 ## Final verification follow-up (2.14.19)
 
 Relay payout changes require a judge or administrator, including when a scorer
