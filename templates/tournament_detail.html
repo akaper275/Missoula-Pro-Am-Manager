@@ -773,7 +773,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
     // Load validation status and show warning banner if issues exist
     (function () {
         fetch('/tournament/{{ tournament.id }}/validation/api/status')

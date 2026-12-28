@@ -637,8 +637,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/offline_queue_shared.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/offline_queue_shared.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
 window.ProAmOfflineContext = {{ offline_context|tojson }};
 document.addEventListener('DOMContentLoaded', function () {
     /* ── Constants from server ───────────────────────────────────────────── */

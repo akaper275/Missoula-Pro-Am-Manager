@@ -529,7 +529,7 @@ def build_flights(tournament_id):
         except FlightRebuildSafetyError as exc:
             db.session.rollback()
             flash(str(exc), 'warning')
-        except Exception as e:
+        except Exception:
             db.session.rollback()
             from flask import current_app
             current_app.logger.exception(

@@ -19,10 +19,10 @@ config_key conventions:
 """
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 
 
-class WoodConfig(db.Model):
+class WoodConfig(BaseModel):
     """Wood species and size configuration for a single event group within a tournament."""
 
     __tablename__ = 'wood_configs'

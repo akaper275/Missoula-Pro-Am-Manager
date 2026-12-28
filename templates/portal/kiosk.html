@@ -172,7 +172,7 @@ body {
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 const panels = ['panel-college', 'panel-pro', 'panel-results', 'panel-heats'];
 let current = 0;
 const INTERVAL = 15000;

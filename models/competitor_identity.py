@@ -48,13 +48,13 @@ for the proxy to write through.
 
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 from ._types import BIG_ID
 
 
-class Competitor(db.Model):
+class Competitor(BaseModel):
     """One row per competitor, college or pro. The identity spine."""
 
     __tablename__ = 'competitors'

@@ -99,7 +99,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.querySelectorAll('.partner-choice').forEach(function (select) {
   function syncExpectedDigest() {
     var claim = select.value.split(':');

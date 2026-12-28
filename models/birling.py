@@ -59,7 +59,7 @@ spelled differently, and the service already parses it back apart from
 **The cached competitor name.** ``competitors[].name`` held a display name at
 the moment the bracket was generated. A join gives the current one.
 """
-from database import db
+from database import BaseModel, db
 
 from ._types import BIG_ID
 
@@ -69,7 +69,7 @@ from ._types import BIG_ID
 MATCH_SIDES = ('winners', 'losers', 'finals', 'true_finals')
 
 
-class BirlingSeed(db.Model):
+class BirlingSeed(BaseModel):
     """One entrant, at one seed position.
 
     This is ``competitors[]`` and ``seeding[]`` collapsed into one thing, which
@@ -105,7 +105,7 @@ class BirlingSeed(db.Model):
         return f'<BirlingSeed {self.seed_number} uid={self.uid}>'
 
 
-class BirlingPreSeed(db.Model):
+class BirlingPreSeed(BaseModel):
     """An intended seed for a competitor, set before any bracket exists.
 
     This is ``payouts['pre_seedings']``, written by the ability rankings page
@@ -139,7 +139,7 @@ class BirlingPreSeed(db.Model):
         return f'<BirlingPreSeed event={self.event_id} seed={self.seed_number}>'
 
 
-class BirlingMatch(db.Model):
+class BirlingMatch(BaseModel):
     """One match slot.
 
     ``match_id`` is kept as a stored natural key rather than derived, because
@@ -203,7 +203,7 @@ class BirlingMatch(db.Model):
         return f'<BirlingMatch {self.match_id} event={self.event_id}>'
 
 
-class BirlingFall(db.Model):
+class BirlingFall(BaseModel):
     """One fall inside a best-of-three birling match.
 
     A birling match is decided by the first competitor to win two falls, so a
@@ -235,7 +235,7 @@ class BirlingFall(db.Model):
         return f'<BirlingFall {self.fall_number} match={self.match_row_id}>'
 
 
-class BirlingPlacement(db.Model):
+class BirlingPlacement(BaseModel):
     """A competitor's final position in the bracket.
 
     Written when a competitor is eliminated, from the back of the field

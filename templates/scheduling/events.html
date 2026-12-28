@@ -1256,7 +1256,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 // SECURITY FIX (CSO #1): escape server-supplied strings before innerHTML
 function escapeHtml(s) {
     if (s === null || s === undefined) return '';
@@ -1421,8 +1421,8 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
-<script src="{{ url_for('static', filename='vendor/sortable/Sortable.min.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='vendor/sortable/Sortable.min.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
 (function() {
     var tid = {{ tournament.id }};
     var csrfToken = '{{ csrf_token() }}';

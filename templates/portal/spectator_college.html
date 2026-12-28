@@ -134,7 +134,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function() {
     const TOURNAMENT_ID = {{ tournament.id }};
     const POLL_URL = `/api/public/tournaments/${TOURNAMENT_ID}/standings-poll`;

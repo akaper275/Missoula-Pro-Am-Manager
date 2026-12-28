@@ -32,13 +32,13 @@ later phases have a substrate already in production and already migrated.
 """
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 from ._types import BIG_ID, JSON_PAYLOAD
 
 
-class TournamentEvent(db.Model):
+class TournamentEvent(BaseModel):
     """One accepted intent. Append-only. Never updated, never deleted."""
 
     __tablename__ = 'tournament_event'

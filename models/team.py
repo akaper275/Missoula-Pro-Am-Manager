@@ -3,10 +3,10 @@ Team model for college competition teams.
 """
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 
 
-class Team(db.Model):
+class Team(BaseModel):
     """Represents a college team (e.g., UM-A, CSU-B)."""
 
     __tablename__ = 'teams'

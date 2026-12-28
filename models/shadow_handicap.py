@@ -13,7 +13,7 @@ import uuid
 import sqlalchemy as sa
 from sqlalchemy.orm import validates
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 from ._types import BIG_ID
@@ -34,7 +34,7 @@ def _require_sha256(value: str, field: str) -> str:
     return value
 
 
-class CompetitorExternalIdentity(db.Model):
+class CompetitorExternalIdentity(BaseModel):
     """Reviewed stable mapping from the Missoula identity spine to a consumer ID."""
 
     __tablename__ = "competitor_external_identities"
@@ -87,7 +87,7 @@ class CompetitorExternalIdentity(db.Model):
         return _require_namespaced(value, "external_id")
 
 
-class ShadowHandicapRun(db.Model):
+class ShadowHandicapRun(BaseModel):
     """One immutable-input, whole-field shadow workflow attempt."""
 
     __tablename__ = "shadow_handicap_runs"
@@ -253,7 +253,7 @@ class ShadowHandicapRun(db.Model):
         return _require_sha256(value, key)
 
 
-class ShadowLifecycleTransition(db.Model):
+class ShadowLifecycleTransition(BaseModel):
     """Append-only lifecycle decision bound to an optimistic run version."""
 
     __tablename__ = "shadow_lifecycle_transitions"
@@ -283,7 +283,7 @@ class ShadowLifecycleTransition(db.Model):
     run = db.relationship("ShadowHandicapRun", back_populates="transitions")
 
 
-class ShadowReceiptRevision(db.Model):
+class ShadowReceiptRevision(BaseModel):
     """Immutable STRATHMARK receipt core retained byte-for-byte for replay."""
 
     __tablename__ = "shadow_receipt_revisions"
@@ -330,7 +330,7 @@ class ShadowReceiptRevision(db.Model):
         return value
 
 
-class ShadowContextObservation(db.Model):
+class ShadowContextObservation(BaseModel):
     """Append-only prospective factor observation; numerically inactive in V2."""
 
     __tablename__ = "shadow_context_observations"
@@ -390,7 +390,7 @@ class ShadowContextObservation(db.Model):
         return _require_namespaced(value, key)
 
 
-class ShadowOutcomeRevision(db.Model):
+class ShadowOutcomeRevision(BaseModel):
     """Missoula-owned append-only operational outcome revision."""
 
     __tablename__ = "shadow_outcome_revisions"
@@ -465,7 +465,7 @@ class ShadowOutcomeRevision(db.Model):
         return _require_namespaced(value, "outcome_revision_id")
 
 
-class ShadowSettlementOutbox(db.Model):
+class ShadowSettlementOutbox(BaseModel):
     """Durable local delivery intent written with an outcome revision."""
 
     __tablename__ = "shadow_settlement_outbox"
@@ -513,6 +513,8 @@ class ShadowSettlementOutbox(db.Model):
         server_default=sa.text("'pending'"),
     )
     attempt_count = db.Column(db.Integer, nullable=False, default=0, server_default=sa.text("0"))
+    lease_token = db.Column(db.String(64), nullable=True)
+    lease_expires_at = db.Column(db.DateTime, nullable=True)
     next_attempt_at = db.Column(db.DateTime, nullable=True)
     last_attempt_at = db.Column(db.DateTime, nullable=True)
     delivered_at = db.Column(db.DateTime, nullable=True)
@@ -536,7 +538,7 @@ class ShadowSettlementOutbox(db.Model):
         return _require_sha256(value, "payload_sha256")
 
 
-class ShadowFieldReview(db.Model):
+class ShadowFieldReview(BaseModel):
     """Immutable proof that an operator reviewed every receipt prediction."""
 
     __tablename__ = "shadow_field_reviews"
@@ -578,7 +580,7 @@ class ShadowFieldReview(db.Model):
         return _require_sha256(value, key)
 
 
-class ShadowIssueArtifact(db.Model):
+class ShadowIssueArtifact(BaseModel):
     """Immutable, checksummed, non-importable whole-field operator export."""
 
     __tablename__ = "shadow_issue_artifacts"

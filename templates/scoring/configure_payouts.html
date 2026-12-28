@@ -256,7 +256,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.addEventListener('DOMContentLoaded', function () {
     const inputs   = document.querySelectorAll('.payout-input');
     const grandTot = document.getElementById('grandTotal');

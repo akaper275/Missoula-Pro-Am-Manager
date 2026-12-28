@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import and_, exists, or_
+from sqlalchemy import and_, exists, or_, update
 from sqlalchemy.orm import aliased
 
 from database import db
@@ -387,17 +387,42 @@ def build_shadow_standings(run: ShadowHandicapRun) -> tuple[dict, ...]:
     return tuple(rows)
 
 
-def deliver_shadow_settlement_outbox(
-    *,
-    client: StrathmarkShadowClient,
-    limit: int = 25,
-    commit: bool = True,
-) -> SettlementDeliveryResult:
-    """Deliver a bounded oldest-first batch; exact payloads survive restart."""
+@dataclass(frozen=True)
+class _ReceiptSnapshot:
+    core_json: str
+    core_sha256: str
+    ledger_request_id: str
 
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
-        raise ValueError("settlement delivery limit must be between 1 and 100")
-    now = utc_now_naive()
+
+@dataclass(frozen=True)
+class _RunSnapshot:
+    id: int
+    run_id: str
+    run_revision: str
+    tournament_id: int
+    consumer_id: str
+    request_id: str
+    active_input_fingerprint: str
+    input_snapshot_json: str
+    input_snapshot_sha256: str
+    receipts: tuple[_ReceiptSnapshot, ...]
+
+
+@dataclass(frozen=True)
+class _ActorSnapshot:
+    id: int
+    role: str
+    is_active_user: bool
+    shadow_actor_id: str
+    tournament_id: int | None
+
+    def can_access_tournament(self, tournament_id: int | None) -> bool:
+        return tournament_id is not None and (
+            self.tournament_id is None or int(self.tournament_id) == int(tournament_id)
+        )
+
+
+def _eligible_outbox_query(now):
     older = aliased(ShadowSettlementOutbox)
     earlier_unrecorded = exists().where(
         and_(
@@ -406,7 +431,7 @@ def deliver_shadow_settlement_outbox(
             older.delivery_status != "recorded",
         )
     )
-    eligible = ShadowSettlementOutbox.query.filter(
+    return ShadowSettlementOutbox.query.filter(
         or_(
             ShadowSettlementOutbox.delivery_status == "pending",
             and_(
@@ -417,65 +442,205 @@ def deliver_shadow_settlement_outbox(
                 ),
             ),
         ),
+        or_(
+            ShadowSettlementOutbox.lease_expires_at.is_(None),
+            ShadowSettlementOutbox.lease_expires_at <= now,
+        ),
         ~earlier_unrecorded,
     ).order_by(ShadowSettlementOutbox.id)
-    dialect = db.session.get_bind().dialect.name
-    if commit and dialect == "postgresql":
-        rows = []
-    else:
-        rows = eligible.limit(limit).all()
 
+
+def _snapshot_run(run: ShadowHandicapRun) -> _RunSnapshot:
+    receipts = tuple(
+        _ReceiptSnapshot(
+            core_json=receipt.core_json,
+            core_sha256=receipt.core_sha256,
+            ledger_request_id=receipt.ledger_request_id,
+        )
+        for receipt in run.receipts
+    )
+    return _RunSnapshot(
+        id=run.id,
+        run_id=run.run_id,
+        run_revision=run.run_revision,
+        tournament_id=run.tournament_id,
+        consumer_id=run.consumer_id,
+        request_id=run.request_id,
+        active_input_fingerprint=run.active_input_fingerprint,
+        input_snapshot_json=run.input_snapshot_json,
+        input_snapshot_sha256=run.input_snapshot_sha256,
+        receipts=receipts,
+    )
+
+
+def _snapshot_actor(actor: User) -> _ActorSnapshot:
+    return _ActorSnapshot(
+        id=actor.id,
+        role=actor.role,
+        is_active_user=bool(actor.is_active_user),
+        shadow_actor_id=actor.shadow_actor_id,
+        tournament_id=actor.tournament_id,
+    )
+
+
+def deliver_shadow_settlement_outbox(
+    *,
+    client: StrathmarkShadowClient,
+    limit: int = 25,
+    commit: bool = True,
+) -> SettlementDeliveryResult:
+    """Deliver a bounded oldest-first batch using a lock-free lease state machine."""
+
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("settlement delivery limit must be between 1 and 100")
+
+    dialect = db.session.get_bind().dialect.name
     attempted = recorded = failed = 0
 
-    def deliver_one(row):
+    def process_claimed_row(row: ShadowSettlementOutbox) -> None:
         nonlocal attempted, recorded, failed
         if not hmac.compare_digest(_digest(row.payload_json), row.payload_sha256):
             raise ValueError("settlement outbox payload digest mismatch")
         payload = json.loads(row.payload_json)
         if payload.get("schema_version") != OUTCOME_SCHEMA_VERSION:
             raise ValueError("settlement outbox payload schema mismatch")
-        attempted += 1
-        row.attempt_count += 1
-        attempted_at = utc_now_naive()
-        row.last_attempt_at = attempted_at
+
+        claim_now = utc_now_naive()
         try:
-            response = client.apply_outcome(row.run, _delivery_actor(row), payload)
+            actor = _delivery_actor(row)
+        except ShadowIdentityError:
+            attempted += 1
+            failed += 1
+            row.attempt_count += 1
+            row.last_attempt_at = claim_now
+            row.delivery_status = "retryable-failed"
+            row.next_attempt_at = claim_now + timedelta(
+                seconds=_retry_delay_seconds(row.attempt_count)
+            )
+            row.lease_token = None
+            row.lease_expires_at = None
+            if commit:
+                db.session.commit()
+            else:
+                db.session.flush()
+            return
+
+        row_id = row.id
+        run_snapshot = _snapshot_run(row.run)
+        actor_snapshot = _snapshot_actor(actor)
+        claim_token = uuid.uuid4().hex
+        raw_timeout_ms = payload.get("timeout_ms", 5000)
+        timeout_seconds = int((raw_timeout_ms if raw_timeout_ms is not None else 5000) / 1000)
+        lease_ttl = max(30, timeout_seconds + 25)
+        row.lease_token = claim_token
+        row.lease_expires_at = claim_now + timedelta(seconds=lease_ttl)
+        row.attempt_count += 1
+        row.last_attempt_at = claim_now
+
+        if commit:
+            db.session.commit()
+            db.session.expunge_all()
+        else:
+            db.session.flush()
+
+        attempted += 1
+        delivery_error: ShadowAdapterError | None = None
+        try:
+            response = client.apply_outcome(run_snapshot, actor_snapshot, payload)
             outcome = response.get("outcome") if isinstance(response, dict) else None
             if not isinstance(outcome, dict) or outcome.get("status") not in {
                 "recorded",
                 "duplicate",
             }:
                 raise ShadowRemoteError("STRATHMARK did not record the numeric outcome")
-        except ShadowAdapterError:
-            row.delivery_status = "retryable-failed"
-            row.next_attempt_at = attempted_at + timedelta(
-                seconds=_retry_delay_seconds(row.attempt_count)
-            )
-            failed += 1
-        else:
-            row.delivery_status = "recorded"
-            row.delivered_at = utc_now_naive()
-            row.next_attempt_at = None
-            recorded += 1
+        except ShadowAdapterError as exc:
+            delivery_error = exc
 
-    if commit and dialect == "postgresql":
-        # Claim exactly one row per transaction.  The lock remains held over
-        # the bounded remote call; another worker skips it and cannot attest
-        # the same immutable payload concurrently.
+        reloaded = (
+            ShadowSettlementOutbox.query.filter_by(id=row_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if reloaded is not None:
+            if reloaded.delivery_status == "recorded":
+                if reloaded.lease_token == claim_token:
+                    db.session.execute(
+                        update(ShadowSettlementOutbox)
+                        .where(
+                            ShadowSettlementOutbox.id == row_id,
+                            ShadowSettlementOutbox.delivery_status == "recorded",
+                            ShadowSettlementOutbox.lease_token == claim_token,
+                        )
+                        .values(lease_token=None, lease_expires_at=None)
+                        .execution_options(synchronize_session=False)
+                    )
+                    db.session.expire(reloaded)
+            elif reloaded.lease_token == claim_token:
+                if delivery_error is not None:
+                    next_attempt = utc_now_naive() + timedelta(
+                        seconds=_retry_delay_seconds(reloaded.attempt_count)
+                    )
+                    update_result = db.session.execute(
+                        update(ShadowSettlementOutbox)
+                        .where(
+                            ShadowSettlementOutbox.id == row_id,
+                            ShadowSettlementOutbox.lease_token == claim_token,
+                            ShadowSettlementOutbox.delivery_status != "recorded",
+                        )
+                        .values(
+                            lease_token=None,
+                            lease_expires_at=None,
+                            delivery_status="retryable-failed",
+                            next_attempt_at=next_attempt,
+                        )
+                        .execution_options(synchronize_session=False)
+                    )
+                    if (getattr(update_result, "rowcount", 0) or 0) > 0:
+                        failed += 1
+                    db.session.expire(reloaded)
+                else:
+                    update_result = db.session.execute(
+                        update(ShadowSettlementOutbox)
+                        .where(
+                            ShadowSettlementOutbox.id == row_id,
+                            ShadowSettlementOutbox.lease_token == claim_token,
+                            ShadowSettlementOutbox.delivery_status != "recorded",
+                        )
+                        .values(
+                            lease_token=None,
+                            lease_expires_at=None,
+                            delivery_status="recorded",
+                            delivered_at=utc_now_naive(),
+                            next_attempt_at=None,
+                        )
+                        .execution_options(synchronize_session=False)
+                    )
+                    if (getattr(update_result, "rowcount", 0) or 0) > 0:
+                        recorded += 1
+                    db.session.expire(reloaded)
+
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
+
+    if commit:
         for _ in range(limit):
-            row = eligible.with_for_update(skip_locked=True).first()
+            query = _eligible_outbox_query(utc_now_naive())
+            if dialect == "postgresql":
+                row = query.with_for_update(skip_locked=True).first()
+            else:
+                row = query.first()
             if row is None:
                 break
-            deliver_one(row)
-            db.session.commit()
+            process_claimed_row(row)
     else:
+        rows = _eligible_outbox_query(utc_now_naive()).limit(limit).all()
         for row in rows:
-            deliver_one(row)
-            if commit:
-                db.session.commit()
-        if not commit:
-            db.session.flush()
-    remaining_eligible = eligible.count()
+            process_claimed_row(row)
+
+    remaining_eligible = _eligible_outbox_query(utc_now_naive()).count()
     status = "failed" if failed else "incomplete" if remaining_eligible else "complete"
     return SettlementDeliveryResult(
         attempted,

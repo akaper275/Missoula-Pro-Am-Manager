@@ -662,17 +662,22 @@ class TestEventResultMethods:
         return EventResult(event_id=1, competitor_id=1, competitor_type='pro', competitor_name='T')
 
     def test_best_lowest(self):
-        er = self._er(); er.run1_value = 15.2; er.run2_value = 14.8
+        er = self._er()
+        er.run1_value = 15.2
+        er.run2_value = 14.8
         er.calculate_best_run('lowest_wins')
         assert er.best_run == 14.8
 
     def test_best_highest(self):
-        er = self._er(); er.run1_value = 22.0; er.run2_value = 25.3
+        er = self._er()
+        er.run1_value = 22.0
+        er.run2_value = 25.3
         er.calculate_best_run('highest_wins')
         assert er.best_run == 25.3
 
     def test_best_single(self):
-        er = self._er(); er.run1_value = 18.0
+        er = self._er()
+        er.run1_value = 18.0
         er.calculate_best_run('lowest_wins')
         assert er.best_run == 18.0
 
@@ -680,17 +685,23 @@ class TestEventResultMethods:
         assert self._er().calculate_best_run('lowest_wins') is None
 
     def test_cumulative_all(self):
-        er = self._er(); er.run1_value = 5; er.run2_value = 7; er.run3_value = 3
+        er = self._er()
+        er.run1_value = 5
+        er.run2_value = 7
+        er.run3_value = 3
         er.calculate_cumulative_score()
         assert er.result_value == 15
 
     def test_cumulative_partial(self):
-        er = self._er(); er.run1_value = 5; er.run3_value = 3
+        er = self._er()
+        er.run1_value = 5
+        er.run3_value = 3
         er.calculate_cumulative_score()
         assert er.result_value == 8
 
     def test_cumulative_none(self):
-        er = self._er(); er.calculate_cumulative_score()
+        er = self._er()
+        er.calculate_cumulative_score()
         assert er.result_value is None
 
 

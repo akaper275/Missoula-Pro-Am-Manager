@@ -1,9 +1,9 @@
 """Audit log model for critical state changes."""
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 
-class AuditLog(db.Model):
+class AuditLog(BaseModel):
     """Immutable audit entries for security-sensitive actions."""
 
     __tablename__ = 'audit_logs'

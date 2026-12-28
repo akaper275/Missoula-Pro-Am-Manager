@@ -495,8 +495,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/offline_queue_shared.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/offline_queue_shared.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
 // SECURITY FIX (CSO #1): escape server-supplied strings before innerHTML
 function escapeHtml(s) {
     if (s === null || s === undefined) return '';

@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 
 
-class PayoutTemplate(db.Model):
+class PayoutTemplate(BaseModel):
     """A named payout structure that can be applied to multiple events."""
 
     __tablename__ = 'payout_templates'

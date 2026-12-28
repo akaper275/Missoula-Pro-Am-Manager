@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from flask import Response, abort, current_app, g, jsonify, render_template, request, url_for
+from flask import Response, abort, current_app, jsonify, render_template, request, url_for
 from flask_login import current_user
 
 import routes.scoring as _scoring_pkg
@@ -56,7 +56,11 @@ def _offline_build_id() -> str:
         'routes/scoring/__init__.py',
         'routes/scoring/heat_entry.py',
         'routes/scoring/offline_replay.py',
-        'services/scoring_workflow.py',
+        'services/scoring_workflow/__init__.py',
+        'services/scoring_workflow/receipts.py',
+        'services/scoring_workflow/partners.py',
+        'services/scoring_workflow/heat_submission.py',
+        'services/scoring_workflow/finalization.py',
         'templates/scoring/enter_heat.html',
         'static/sw.js',
         'static/offline_queue.js',
@@ -129,11 +133,6 @@ def _offline_final_html_sha256(response: Response) -> str:
     active_lang = text.get_language()
     if active_lang != text.DEFAULT_LANGUAGE and active_lang in text.TRANSLATIONS:
         body = text.translate_html(body, lang=active_lang)
-    nonce = getattr(g, 'csp_nonce', None)
-    if nonce:
-        # Imported lazily to avoid a route-registration cycle during app startup.
-        from app import _inject_csp_nonce
-        body = _inject_csp_nonce(body, nonce)
     return hashlib.sha256(body.encode('utf-8')).hexdigest()
 
 

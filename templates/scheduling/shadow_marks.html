@@ -424,7 +424,7 @@
   {% endif %}
 </main>
 
-<style nonce="{{ csp_nonce }}">
+<style>
   .shadow-touch-target { min-height: 44px; }
   .shadow-review-check { min-width: 24px; min-height: 24px; }
   @media (max-width: 576px) {
@@ -434,7 +434,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     document.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-action="shadow-review-all"]');

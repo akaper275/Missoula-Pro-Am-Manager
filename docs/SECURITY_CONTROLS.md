@@ -23,6 +23,15 @@ synthetic data. Require green dependency, database and recovery checks.
 Keep the previous image available for rollback. This source change alone
 does not establish the runtime of an existing deployment.
 
+The `pip-audit` CI job temporarily ignores two unpatched upstream advisories
+(`fixed_in: []`) on the latest PyPI releases: `CVE-2026-92786`
+(`GHSA-fhjh-xqqj-cjf5` in `lightgbm` 4.7.0, SHAP text-model parsing) and
+`CVE-2026-137940` (`GHSA-rr9w-vmjp-9cg9` in `Pillow` 13.0.0, `ImageMath`
+`INT32_MIN` TIFF division). Missoula does not invoke `lightgbm` SHAP
+text-model parsing or `Pillow.ImageMath` on untrusted TIFF inputs, so these
+exceptions are safe until patched upstream releases ship and the flags are
+removed from `.github/workflows/ci.yml`.
+
 ## Final verification follow-up (2.14.19)
 
 Relay payout changes require a judge or administrator, including when a scorer
@@ -43,8 +52,8 @@ honored without migrating accounts or changing roles. Public spectator access
 is unchanged, and the shadow workflow remains separate from official scoring.
 
 The legacy calculator dependency and the installed shadow-contract rehearsal use
-the same immutable STRATHMARK 3.0.0rc14 source,
-`c382b3f4e719a8621a373e3fa2ec2400bdb9ecd4`. The published shadow contract and
+the same immutable STRATHMARK 3.0.0 source,
+`ada66067e681fe480f27bc04a8b681b6d3c71d0d`. The published shadow contract and
 official mark calculations retain their existing behavior. Existing saved shadow
 runs keep their frozen model, source and contract identities.
 

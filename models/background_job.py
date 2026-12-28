@@ -1,10 +1,10 @@
 """Durable record of async background job execution."""
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 
-class BackgroundJob(db.Model):
+class BackgroundJob(BaseModel):
     """Persisted job status for operator visibility across process restarts."""
 
     __tablename__ = 'background_jobs'

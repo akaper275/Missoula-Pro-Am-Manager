@@ -219,7 +219,7 @@
     <tr><td>College Constraints</td><td>{{ report.stats.college }}</td></tr>
 </table>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.querySelectorAll('[data-print]').forEach(function(btn) {
     btn.addEventListener('click', function() { window.print(); });
 });

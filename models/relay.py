@@ -7,7 +7,7 @@ leg deliberately has no competitor reference: teams arrange their own legs.
 
 import sqlalchemy as sa
 
-from database import db
+from database import BaseModel, db
 
 from ._types import BIG_ID
 
@@ -19,7 +19,7 @@ RELAY_EVENT_KEYS = (
 )
 
 
-class RelayState(db.Model):
+class RelayState(BaseModel):
     """One relay draw and result set for one Pro-Am Relay event."""
 
     __tablename__ = "relay_states"
@@ -43,7 +43,7 @@ class RelayState(db.Model):
     )
 
 
-class RelayTeam(db.Model):
+class RelayTeam(BaseModel):
     """One eight-person relay team, its aggregate time, and payout state."""
 
     __tablename__ = "relay_teams"
@@ -90,7 +90,7 @@ class RelayTeam(db.Model):
     )
 
 
-class RelayTeamMember(db.Model):
+class RelayTeamMember(BaseModel):
     """A roster assignment, unique across a relay draw."""
 
     __tablename__ = "relay_team_members"
@@ -111,7 +111,7 @@ class RelayTeamMember(db.Model):
     relay_team = db.relationship("RelayTeam", back_populates="members")
 
 
-class RelayTeamEvent(db.Model):
+class RelayTeamEvent(BaseModel):
     """A team-level relay leg result, intentionally without a competitor uid."""
 
     __tablename__ = "relay_team_events"

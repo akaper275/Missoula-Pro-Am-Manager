@@ -9,7 +9,7 @@ from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.orm import validates
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database import db
+from database import BaseModel, db
 
 from ._types import BIG_ID
 from .competitor_identity import attach_identity_allocator
@@ -46,7 +46,7 @@ MAX_NAME_LENGTH = 100  # Hard cap; String(200) column has room but UI breaks abo
 # wanted, and there are exactly two callers that had to be taught to flush first.
 
 
-class CollegeCompetitor(db.Model):
+class CollegeCompetitor(BaseModel):
     """Represents a college competitor."""
 
     __tablename__ = 'college_competitors'
@@ -269,7 +269,7 @@ class CollegeCompetitor(db.Model):
         return check_password_hash(self.portal_pin_hash, pin)
 
 
-class ProCompetitor(db.Model):
+class ProCompetitor(BaseModel):
     """Represents a professional competitor."""
 
     __tablename__ = 'pro_competitors'

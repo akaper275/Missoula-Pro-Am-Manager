@@ -25,10 +25,10 @@ from config import (  # noqa: F401
     CATEGORY_DISPLAY_NAMES,
     RANKED_CATEGORIES,
 )
-from database import db
+from database import BaseModel, db
 
 
-class ProEventRank(db.Model):
+class ProEventRank(BaseModel):
     """Per-tournament, per-category ability rank for a pro competitor."""
 
     __tablename__ = 'pro_event_ranks'

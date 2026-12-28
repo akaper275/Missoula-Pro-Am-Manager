@@ -49,10 +49,6 @@ select = ["E", "F", "W", "I"]
 # this list incrementally after the show.
 ignore = [
     "E501",  # line-too-long — many existing strings are long
-    "E702",  # multiple-statements-on-one-line-semicolon
-    "E711",  # comparison-to-none — pre-existing in 1 spot
-    "E741",  # ambiguous-variable-name
-    "F841",  # unused-variable — common in test fixtures
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -73,6 +69,9 @@ ignore_missing_imports = true
 follow_imports = "silent"
 files = [
     "services/preflight",
+    "services/scoring_workflow",
+    "services/flight_builder",
+    "models",
     "routes/scoring",
     "routes/auth.py",
     "config.py",

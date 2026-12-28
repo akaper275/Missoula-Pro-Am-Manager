@@ -90,7 +90,7 @@
 </div>
 
 <button class="print-btn" data-print>Print / Save as PDF</button>
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.querySelectorAll('[data-print]').forEach(function(btn) {
     btn.addEventListener('click', function() { window.print(); });
 });

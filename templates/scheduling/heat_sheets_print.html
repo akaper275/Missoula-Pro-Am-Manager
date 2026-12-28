@@ -621,8 +621,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='vendor/sortable/Sortable.min.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='vendor/sortable/Sortable.min.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
 // ── Auto-print ────────────────────────────────────────────────────────────
 if (new URLSearchParams(window.location.search).get('autoprint') === '1') {
     window.addEventListener('load', function () { window.print(); });

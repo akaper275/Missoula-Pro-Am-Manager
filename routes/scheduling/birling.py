@@ -200,7 +200,7 @@ def birling_manage(tournament_id, event_id):
 @_birling_writer
 def birling_generate(tournament_id, event_id):
     """Generate a new birling bracket using seeded order from form."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     event = _college_birling_event_or_404(tournament_id, event_id)
 
     competitors = _signed_up_competitors(event)
@@ -302,7 +302,7 @@ def birling_generate(tournament_id, event_id):
 @_birling_writer
 def birling_record_match(tournament_id, event_id):
     """Record the result of a birling match."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     event = _college_birling_event_or_404(tournament_id, event_id)
 
     match_id = request.form.get('match_id', '').strip()
@@ -369,7 +369,7 @@ def birling_record_match(tournament_id, event_id):
 @_birling_writer
 def birling_record_fall(tournament_id, event_id):
     """Record a single fall in a best-of-3 birling match."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     event = _college_birling_event_or_404(tournament_id, event_id)
 
     match_id = request.form.get('match_id', '').strip()
@@ -466,7 +466,7 @@ def _fall_loser_count(result):
 @_birling_writer
 def birling_undo_match(tournament_id, event_id):
     """Undo a birling match result — return both competitors to the match."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     event = _college_birling_event_or_404(tournament_id, event_id)
 
     match_id = request.form.get('match_id', '').strip()
@@ -484,7 +484,7 @@ def birling_undo_match(tournament_id, event_id):
     prev_loser = match['loser'] if match else None
 
     try:
-        result = bb.undo_match_result(
+        bb.undo_match_result(
             match_id,
             expected_undo_digest=request.form.get('expected_undo_digest'),
         )
@@ -527,7 +527,7 @@ def birling_undo_match(tournament_id, event_id):
 @_birling_writer
 def birling_reset(tournament_id, event_id):
     """Reset the birling bracket (clear all data)."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     event = _college_birling_event_or_404(tournament_id, event_id)
 
     if _birling_has_published_history(event):
@@ -566,7 +566,7 @@ def birling_reset(tournament_id, event_id):
 @_birling_writer
 def birling_finalize(tournament_id, event_id):
     """Finalize birling bracket — write placements to EventResult records."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     event = _college_birling_event_or_404(tournament_id, event_id)
 
     from services.birling_bracket import BirlingBracket

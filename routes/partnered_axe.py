@@ -118,7 +118,7 @@ def enable(tournament_id):
 @_partnered_axe_writer
 def register_pair(tournament_id):
     """Register a new pair."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     pat = get_or_create_partnered_axe_throw(tournament_id)
 
     try:
@@ -167,7 +167,7 @@ def prelims(tournament_id):
 @_partnered_axe_writer
 def record_prelim(tournament_id):
     """Record a prelim result."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     pat = get_or_create_partnered_axe_throw(tournament_id)
 
     try:
@@ -205,11 +205,11 @@ def record_prelim(tournament_id):
 @_partnered_axe_writer
 def advance_to_finals(tournament_id):
     """Advance top 4 to finals."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     pat = get_or_create_partnered_axe_throw(tournament_id)
 
     try:
-        finalists = pat.advance_to_finals()
+        pat.advance_to_finals()
         invalidate_tournament_caches(tournament_id)
         flash('Top 4 pairs advanced to finals!', 'success')
     except StaleDataError:
@@ -242,7 +242,7 @@ def finals(tournament_id):
 @_partnered_axe_writer
 def record_final(tournament_id):
     """Record a final result."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     pat = get_or_create_partnered_axe_throw(tournament_id)
 
     try:
@@ -296,7 +296,7 @@ def results(tournament_id):
 @_partnered_axe_writer
 def reset(tournament_id):
     """Reset the event."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     pat = find_partnered_axe_throw(tournament_id)
     if pat is None:
         flash('Partnered Axe Throw is not enabled for this tournament.', 'warning')
@@ -322,7 +322,7 @@ def reset(tournament_id):
 @bp.route('/api/status')
 def api_status(tournament_id):
     """Get event status as JSON."""
-    tournament = db.get_or_404(Tournament, tournament_id)
+    db.get_or_404(Tournament, tournament_id)
     pat = find_partnered_axe_throw(tournament_id)
     if pat is None:
         return jsonify({

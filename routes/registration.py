@@ -180,7 +180,7 @@ def upload_college_entry(tournament_id):
                 )
             else:
                 flash(text.FLASH['import_success'].format(teams=valid_teams, competitors=result['competitors']), 'success')
-        except (ValueError, KeyError, TypeError, OSError) as e:
+        except (ValueError, KeyError, TypeError, OSError):
             db.session.rollback()
             # Log full detail server-side; show only a safe summary to the user.
             current_app.logger.exception('College upload failed for tournament %s', tournament_id)

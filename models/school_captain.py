@@ -4,10 +4,10 @@ Grants the captain access to all teams from their school.
 """
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database import db
+from database import BaseModel, db
 
 
-class SchoolCaptain(db.Model):
+class SchoolCaptain(BaseModel):
     """One captain account per school per tournament; covers all school teams."""
 
     __tablename__ = 'school_captains'

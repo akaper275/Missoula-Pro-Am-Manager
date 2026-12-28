@@ -5,13 +5,13 @@ One row per send attempt. Populated by services/email_delivery.py.
 
 import json
 
-from database import db
+from database import BaseModel, db
 from services.time_utils import utc_now_naive
 
 EMAIL_LOG_STATUSES = ("queued", "sent", "failed")
 
 
-class PrintEmailLog(db.Model):
+class PrintEmailLog(BaseModel):
     """Records each Print Hub email send attempt (queued / sent / failed)."""
 
     __tablename__ = "print_email_logs"

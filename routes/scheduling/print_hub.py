@@ -519,9 +519,6 @@ def _render_document_html(tournament, doc, entity_obj):
 
     if doc.key == "birling_blank":
         try:
-            from services.birling_bracket import BirlingBracket
-
-            bracket = BirlingBracket(None) if False else None  # placeholder
             html = render_template(
                 "scoring/birling_bracket_print.html",
                 tournament=tournament,

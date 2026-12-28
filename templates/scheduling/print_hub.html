@@ -125,7 +125,7 @@
 {% include "scheduling/_email_modal.html" %}
 {% endif %}
 
-<script id="print-hub-boot">
+<script nonce="{{ csp_nonce() }}" id="print-hub-boot">
 (function () {
     // Tooltip init.
     if (typeof bootstrap !== 'undefined') {

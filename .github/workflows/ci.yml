@@ -389,4 +389,10 @@ jobs:
         # requirements.txt — that's the supply-chain control for it.
         run: |
           pip freeze | grep -v -i '^strathmark' > /tmp/installed-without-strathmark.txt
-          pip-audit -r /tmp/installed-without-strathmark.txt --strict
+          # Temporary exceptions for zero-fix upstream advisories (fixed_in: []) on
+          # the latest PyPI releases (lightgbm 4.7.0, Pillow 13.0.0); affected
+          # SHAP text-model parsing and ImageMath TIFF division paths are unused
+          # by Missoula. Remove each flag once a patched release publishes.
+          pip-audit -r /tmp/installed-without-strathmark.txt --strict \
+            --ignore-vuln CVE-2026-92786 \
+            --ignore-vuln CVE-2026-137940

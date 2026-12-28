@@ -96,7 +96,7 @@ def config_form(tid):
 
 @woodboss_bp.route('/<int:tid>/config', methods=['POST'])
 def save_config(tid):
-    tournament = db.get_or_404(Tournament, tid)
+    db.get_or_404(Tournament, tid)
 
     # Gather all unique config_keys from the form
     all_keys = set()
@@ -212,7 +212,7 @@ def save_config(tid):
 @woodboss_bp.route('/<int:tid>/config/copy-from', methods=['POST'])
 def copy_from(tid):
     """Copy wood specs from another tournament into this one."""
-    tournament = db.get_or_404(Tournament, tid)
+    db.get_or_404(Tournament, tid)
     try:
         source_tid = int(request.form.get('source_tid', 0))
     except (ValueError, TypeError):

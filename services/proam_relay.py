@@ -1099,7 +1099,6 @@ def compute_team_health(team_data: dict, tournament) -> dict:
         else:
             inactive_names.append(m.get('name', str(m.get('id'))))
 
-    total_members = len(pro_members) + len(college_members)
     inactive_count = len(inactive_names)
 
     pro_active_total = pro_active_m + pro_active_f

@@ -1267,7 +1267,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     // Activate the correct tab from ?tab= query param
     var params = new URLSearchParams(window.location.search);

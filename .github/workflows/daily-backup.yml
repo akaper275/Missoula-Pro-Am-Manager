@@ -46,7 +46,7 @@ jobs:
       RESTORE_PORT: '5432'
       RESTORE_DB: proam_restore_verify
       RESTORE_USER: postgres
-      EXPECTED_ALEMBIC_HEAD: a6b7c8d9e0f1
+      EXPECTED_ALEMBIC_HEAD: b7c8d9e0f1a2
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -263,7 +263,9 @@ jobs:
                 ('score_submission_receipts', 'issuing_user_id'),
                 ('score_submission_receipts', 'canonical_payload_sha256'),
                 ('score_submission_receipts', 'accepted_outcome_json'),
-                ('score_submission_receipts', 'created_at')
+                ('score_submission_receipts', 'created_at'),
+                ('shadow_settlement_outbox', 'lease_token'),
+                ('shadow_settlement_outbox', 'lease_expires_at')
             ), receipt_foreign_keys AS (
               SELECT attribute.attname AS column_name, constraint_row.confdeltype
               FROM pg_constraint constraint_row
@@ -277,7 +279,7 @@ jobs:
                 AND namespace.nspname = 'public'
                 AND relation.relname = 'score_submission_receipts'
             )
-            SELECT CASE WHEN count(schema_column.column_name) = 9
+            SELECT CASE WHEN count(schema_column.column_name) = 11
               AND to_regclass('public.ix_background_jobs_owner_boot_id') IS NOT NULL
               AND to_regclass('public.ix_background_jobs_owner_heartbeat_at') IS NOT NULL
               AND to_regclass('public.ix_score_submission_receipts_binding') IS NOT NULL
