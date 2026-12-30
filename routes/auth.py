@@ -221,9 +221,18 @@ def manage_users():
                 return redirect(url_for('auth.manage_users', tournament_id=selected_tournament_id))
             if not display_name:
                 display_name = linked.name
-        elif role in {User.ROLE_SPECTATOR, User.ROLE_VIEWER}:
+        elif role in {
+            User.ROLE_JUDGE,
+            User.ROLE_SCORER,
+            User.ROLE_REGISTRAR,
+            User.ROLE_SPECTATOR,
+            User.ROLE_VIEWER,
+        }:
             competitor_type = None
             competitor_id = None
+            if tournament_id is not None and db.session.get(Tournament, tournament_id) is None:
+                flash('Selected tournament could not be found.', 'error')
+                return redirect(url_for('auth.manage_users'))
         else:
             tournament_id = None
             competitor_type = None

@@ -46,7 +46,7 @@ jobs:
       RESTORE_PORT: '5432'
       RESTORE_DB: proam_restore_verify
       RESTORE_USER: postgres
-      EXPECTED_ALEMBIC_HEAD: b7c8d9e0f1a2
+      EXPECTED_ALEMBIC_HEAD: c9d0e1f2a3b4
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

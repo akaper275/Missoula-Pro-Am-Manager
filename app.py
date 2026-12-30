@@ -19,6 +19,7 @@ from flask import (
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import event as sa_event
 from sqlalchemy.engine import Engine
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import config
 import strings as text
@@ -204,6 +205,9 @@ def create_app():
 def _create_app_inner():
     """Inner factory — wrapped by create_app() with the startup error banner."""
     app = Flask(__name__)
+    app.wsgi_app = ProxyFix(  # type: ignore[method-assign]
+        app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1
+    )
     app.config.from_object(config.get_config())
     config.validate_runtime(app.config)
 
