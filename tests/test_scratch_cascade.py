@@ -84,10 +84,8 @@ def clean_db(app):
     with app.app_context():
         yield
         _db.session.remove()
-        # Truncate all tables by deleting rows
-        for table in reversed(_db.metadata.sorted_tables):
-            _db.session.execute(table.delete())
-        _db.session.commit()
+        _db.drop_all()
+        _db.create_all()
 
 
 # ---------------------------------------------------------------------------
@@ -1259,10 +1257,9 @@ class TestReverseCascadeHappyPath:
 class TestReverseCascadeExpiredWindow:
     """reverse_cascade() after 30 min returns error."""
 
-    def test_expired_window_returns_error(self, app):
+    def test_expired_window_returns_error(self, app, monkeypatch):
         from datetime import timedelta
 
-        from models.audit_log import AuditLog
         from services.scratch_cascade import (
             compute_scratch_effects,
             execute_cascade,
@@ -1280,16 +1277,12 @@ class TestReverseCascadeExpiredWindow:
             effects = compute_scratch_effects(comp, t)
             scratched = execute_cascade(comp, effects, judge_user_id=1, tournament=t)
             db.session.commit()
+            assert scratched["success"] is True
 
-            # Back-date the audit log entry so it's outside the undo window
-            entry = (
-                AuditLog.query
-                .filter_by(action="competitor_scratched")
-                .order_by(AuditLog.id.desc())
-                .first()
-            )
-            entry.created_at = utc_now_naive() - timedelta(minutes=31)
-            db.session.commit()
+            # Advance the clock past the 30-minute undo window without mutating
+            # the append-only audit_logs record.
+            expired_now = utc_now_naive() + timedelta(minutes=31)
+            monkeypatch.setattr("services.scratch_cascade.utc_now_naive", lambda: expired_now)
 
             undo = reverse_cascade(comp.id, judge_user_id=1, tournament=t)
             assert undo["success"] is False

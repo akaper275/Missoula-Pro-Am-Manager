@@ -305,14 +305,22 @@ def test_submit_database_backup_job_is_tournament_bound(monkeypatch):
 
 
 def test_restore_route_validates_and_stages_without_replacing_database(
-    app, db_session, auth_client, admin_user, monkeypatch,
+    app, db_session, monkeypatch,
 ):
     from models.audit_log import AuditLog
     from models.tournament import Tournament
+    from models.user import User
     from tests.conftest import make_tournament
 
+    restore_admin = User(username=f'restore_stage_{uuid.uuid4().hex[:8]}', role='admin')
+    restore_admin.set_password('testpass')
+    db_session.add(restore_admin)
     tournament = make_tournament(db_session)
     db_session.commit()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess['_user_id'] = str(restore_admin.id)
+
     captured = {}
     monkeypatch.setitem(
         app.config,
@@ -331,7 +339,7 @@ def test_restore_route_validates_and_stages_without_replacing_database(
 
     monkeypatch.setattr('routes.reporting.stage_sqlite_restore', _stage)
 
-    response = auth_client.post(
+    response = client.post(
         f'/reporting/{tournament.id}/restore',
         data={
             'backup_file': (
@@ -346,7 +354,7 @@ def test_restore_route_validates_and_stages_without_replacing_database(
     assert response.status_code == 302
     assert captured['tournament_id'] == tournament.id
     assert captured['source_filename'] == 'recovery.db'
-    assert captured['actor'].startswith('user:')
+    assert captured['actor'] == f'user:{restore_admin.id}'
     assert db_session.get(Tournament, tournament.id).name == tournament.name
     assert AuditLog.query.filter_by(
         action='database_restore_staged', entity_id=tournament.id,
@@ -354,10 +362,6 @@ def test_restore_route_validates_and_stages_without_replacing_database(
     assert AuditLog.query.filter_by(
         action='database_restored', entity_id=tournament.id,
     ).count() == 0
-    AuditLog.query.filter_by(entity_id=tournament.id).delete()
-    db_session.delete(tournament)
-    db_session.delete(admin_user)
-    db_session.commit()
 
 
 def test_restore_refuses_on_non_sqlite_engines(app, db_session, auth_client, monkeypatch):

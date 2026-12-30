@@ -68,6 +68,8 @@ python_version = "3.11"
 ignore_missing_imports = true
 follow_imports = "silent"
 files = [
+    "app.py",
+    "services/audit.py",
     "services/preflight",
     "services/scoring_workflow",
     "services/flight_builder",

@@ -1,4 +1,5 @@
 """Helpers for writing security audit logs."""
+import ipaddress
 import json
 import logging
 
@@ -23,6 +24,47 @@ logger = logging.getLogger(__name__)
 # added later is treated as unsafe until somebody checks it, rather than being
 # silently opted in and discovered at the point a live request dies.
 _CONCURRENT_WRITE_DIALECTS = frozenset({'postgresql', 'mysql', 'mariadb'})
+
+
+def _parse_ip_token(raw: str | None) -> str | None:
+    """Validate and normalize a single IP address token (stripping whitespace/port)."""
+    if not raw:
+        return None
+    candidate = raw.strip()
+    if not candidate:
+        return None
+
+    if candidate.startswith('['):
+        end_bracket = candidate.find(']')
+        if end_bracket <= 1:
+            return None
+        rest = candidate[end_bracket + 1:]
+        if rest and not (rest.startswith(':') and rest[1:].isdigit()):
+            return None
+        candidate = candidate[1:end_bracket]
+    elif candidate.count(':') == 1:
+        host, _, port = candidate.partition(':')
+        if not port.isdigit():
+            return None
+        candidate = host
+
+    try:
+        parsed = ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+    return str(parsed)[:64] or None
+
+
+def _resolve_client_ip() -> str | None:
+    """Resolve the client IP safely from ProxyFix remote_addr or rightmost X-Forwarded-For."""
+    raw_remote_addr = getattr(request, 'remote_addr', None)
+    if isinstance(raw_remote_addr, str) and raw_remote_addr.strip():
+        return _parse_ip_token(raw_remote_addr)
+    forwarded_for = request.headers.get('X-Forwarded-For') or ''
+    if not forwarded_for:
+        return None
+    rightmost_token = forwarded_for.rsplit(',', 1)[-1]
+    return _parse_ip_token(rightmost_token)
 
 
 def _supports_independent_write() -> bool:
@@ -89,8 +131,8 @@ def log_action(
         actor_id = None
 
     try:
-        ip_address = request.headers.get('X-Forwarded-For', request.remote_addr)
-        user_agent = (request.user_agent.string or '')[:255]
+        ip_address = _resolve_client_ip()
+        user_agent: str | None = (request.user_agent.string or '')[:255]
     except Exception:
         ip_address = None
         user_agent = None

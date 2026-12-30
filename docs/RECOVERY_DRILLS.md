@@ -82,7 +82,7 @@ contract gate separate:
 ```
 
 The ordinary dependency remains STRATHMARK commit
-`da5c44d07311b226c1e9842104477efaf61253fa`. No consumer pin, profile authority,
+`ada66067e681fe480f27bc04a8b681b6d3c71d0d`. No consumer pin, profile authority,
 prediction algorithm or official shadow-mark writer is changed by this lab.
 
 ## Transaction and evidence boundaries

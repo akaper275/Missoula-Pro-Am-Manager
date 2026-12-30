@@ -181,7 +181,15 @@ def manage_users():
         password = request.form.get('password') or ''
         role = request.form.get('role', User.ROLE_SPECTATOR)
         display_name = (request.form.get('display_name') or '').strip() or None
-        tournament_id = request.form.get('tournament_id', type=int)
+        raw_tournament_id = (request.form.get('tournament_id') or '').strip()
+        if raw_tournament_id:
+            try:
+                tournament_id = int(raw_tournament_id)
+            except ValueError:
+                flash('Invalid tournament selection.', 'error')
+                return redirect(url_for('auth.manage_users'))
+        else:
+            tournament_id = None
         competitor_type = (request.form.get('competitor_type') or '').strip() or None
         competitor_id = request.form.get('competitor_id', type=int)
 
@@ -221,9 +229,18 @@ def manage_users():
                 return redirect(url_for('auth.manage_users', tournament_id=selected_tournament_id))
             if not display_name:
                 display_name = linked.name
-        elif role in {User.ROLE_SPECTATOR, User.ROLE_VIEWER}:
+        elif role in {
+            User.ROLE_JUDGE,
+            User.ROLE_SCORER,
+            User.ROLE_REGISTRAR,
+            User.ROLE_SPECTATOR,
+            User.ROLE_VIEWER,
+        }:
             competitor_type = None
             competitor_id = None
+            if tournament_id is not None and db.session.get(Tournament, tournament_id) is None:
+                flash('Selected tournament could not be found.', 'error')
+                return redirect(url_for('auth.manage_users'))
         else:
             tournament_id = None
             competitor_type = None

@@ -79,9 +79,8 @@ def clean_db(app):
     with app.app_context():
         yield
         _db.session.remove()
-        for table in reversed(_db.metadata.sorted_tables):
-            _db.session.execute(table.delete())
-        _db.session.commit()
+        _db.drop_all()
+        _db.create_all()
         # Clear heat_generator's module-level tournament-events cache to prevent
         # detached-instance leaks across test modules (pre-existing cache bug
         # in services/heat_generator.py: `_get_tournament_events._cache`).
