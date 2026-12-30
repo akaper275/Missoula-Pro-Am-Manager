@@ -135,6 +135,27 @@ def test_manage_users_rejects_unknown_tournament_id(isolated_app, role):
         assert User.query.filter_by(username=username).first() is None
 
 
+def test_manage_users_rejects_non_integer_tournament_id_for_judge(isolated_app):
+    app = isolated_app
+    client = _login_as(app, app.config['ADMIN_ID'])
+    username = 'bad_non_int_judge'
+
+    response = client.post(
+        '/auth/users',
+        data={
+            'username': username,
+            'password': 'staff-password-123',
+            'role': User.ROLE_JUDGE,
+            'tournament_id': 'not-an-int',
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    with app.app_context():
+        assert User.query.filter_by(username=username).first() is None
+
+
 def test_manage_users_allows_unscoped_staff_and_enforces_scoped_rbac(isolated_app):
     app = isolated_app
     admin_client = _login_as(app, app.config['ADMIN_ID'])
@@ -188,6 +209,7 @@ def test_manage_users_allows_unscoped_staff_and_enforces_scoped_rbac(isolated_ap
         ('[2001:db8::1]:8443', '2001:db8::1'),
         ('2001:db8::dead:beef', '2001:db8::dead:beef'),
         ('not-an-ip-address', None),
+        ('203.0.113.77, spoofed-garbage-token', None),
         ('x' * 120, None),
         (', '.join(f'192.0.2.{i}' for i in range(1, 25)), '192.0.2.24'),
     ],
@@ -243,7 +265,7 @@ def test_long_xff_header_does_not_500_precommit_auth_routes(isolated_app):
 
 def test_long_xff_header_does_not_drop_postcommit_independent_audit_logs(isolated_app, monkeypatch):
     app = isolated_app
-    long_xff = '203.0.113.55, ' + ('x' * 120)
+    long_xff = ('x' * 120) + ', 203.0.113.55'
 
     # Exercise the independent-write branch (the PostgreSQL post-commit path)
     # against a clean connection with no outer write transaction active.
@@ -256,6 +278,23 @@ def test_long_xff_header_does_not_drop_postcommit_independent_audit_logs(isolate
         entry = AuditLog.query.filter_by(action='postcommit_probe').one()
         assert entry.ip_address == '203.0.113.55'
         assert len(entry.ip_address) <= 64
+
+
+def test_spoofed_leftmost_xff_not_trusted_when_proxyfix_hop_is_invalid(isolated_app):
+    app = isolated_app
+    client = _login_as(app, app.config['ADMIN_ID'])
+
+    response = client.post(
+        '/auth/logout',
+        headers={'X-Forwarded-For': '203.0.113.77, spoofed-garbage-token'},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 302
+    with app.app_context():
+        entry = AuditLog.query.filter_by(action='logout').order_by(AuditLog.id.desc()).first()
+        assert entry is not None
+        assert entry.ip_address is None
 
 
 def test_audit_ip_truncates_oversized_scope_id_to_64_chars(isolated_app):

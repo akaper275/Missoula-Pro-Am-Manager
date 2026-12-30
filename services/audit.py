@@ -56,13 +56,15 @@ def _parse_ip_token(raw: str | None) -> str | None:
 
 
 def _resolve_client_ip() -> str | None:
-    """Resolve the client IP safely from ProxyFix remote_addr or X-Forwarded-For."""
-    ip_address = _parse_ip_token(getattr(request, 'remote_addr', None))
-    if ip_address is None:
-        forwarded_for = request.headers.get('X-Forwarded-For') or ''
-        first_token = forwarded_for.split(',', 1)[0]
-        ip_address = _parse_ip_token(first_token)
-    return (ip_address or '')[:64] or None
+    """Resolve the client IP safely from ProxyFix remote_addr or rightmost X-Forwarded-For."""
+    raw_remote_addr = getattr(request, 'remote_addr', None)
+    if isinstance(raw_remote_addr, str) and raw_remote_addr.strip():
+        return _parse_ip_token(raw_remote_addr)
+    forwarded_for = request.headers.get('X-Forwarded-For') or ''
+    if not forwarded_for:
+        return None
+    rightmost_token = forwarded_for.rsplit(',', 1)[-1]
+    return _parse_ip_token(rightmost_token)
 
 
 def _supports_independent_write() -> bool:

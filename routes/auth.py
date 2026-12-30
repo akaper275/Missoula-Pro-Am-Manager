@@ -181,7 +181,15 @@ def manage_users():
         password = request.form.get('password') or ''
         role = request.form.get('role', User.ROLE_SPECTATOR)
         display_name = (request.form.get('display_name') or '').strip() or None
-        tournament_id = request.form.get('tournament_id', type=int)
+        raw_tournament_id = (request.form.get('tournament_id') or '').strip()
+        if raw_tournament_id:
+            try:
+                tournament_id = int(raw_tournament_id)
+            except ValueError:
+                flash('Invalid tournament selection.', 'error')
+                return redirect(url_for('auth.manage_users'))
+        else:
+            tournament_id = None
         competitor_type = (request.form.get('competitor_type') or '').strip() or None
         competitor_id = request.form.get('competitor_id', type=int)
 
